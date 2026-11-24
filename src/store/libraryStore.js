@@ -5,6 +5,7 @@ export const useLibrary = create(
   persist(
     (set) => ({
       likedSongs: [],
+      followedArtists: [],
       playlists: [],
       selectedCollectionId: null,
 
@@ -28,6 +29,23 @@ export const useLibrary = create(
         }),
 
       clearLikes: () => set({ likedSongs: [] }),
+
+      toggleFollowArtist: (artist) =>
+  set((state) => {
+    if (!artist?.id) return state;
+
+    const isFollowing = state.followedArtists.some(
+      (item) => item.id === artist.id
+    );
+
+    return {
+      followedArtists: isFollowing
+        ? state.followedArtists.filter(
+            (item) => item.id !== artist.id
+          )
+        : [artist, ...state.followedArtists],
+    };
+  }),
 
       createPlaylist: (name, song) => {
         const trimmedName = name.trim();
@@ -78,6 +96,7 @@ export const useLibrary = create(
       name: "sonari-library",
       partialize: (state) => ({
         likedSongs: state.likedSongs,
+        followedArtists: state.followedArtists,
         playlists: state.playlists,
       }),
     }

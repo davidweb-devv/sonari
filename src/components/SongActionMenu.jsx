@@ -14,7 +14,7 @@ import {
 } from "lucide-react";
 import { usePlayer } from "../store/playerStore";
 import { useLibrary } from "../store/libraryStore";
-import { useNavigation } from "../store/NavigationStore";
+import { useNavigation } from "../store/navigationStore";
 
 function SongActionMenu({ song, playlistId }) {
   const [open, setOpen] = useState(false);

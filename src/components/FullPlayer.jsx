@@ -31,7 +31,7 @@ import {
 import QueueList from "./QueueList";
 import { usePlayer } from "../store/playerStore";
 import { useLibrary } from "../store/libraryStore";
-import { useNavigation } from "../store/NavigationStore";
+import { useNavigation } from "../store/navigationStore";
 import { getRecommendations } from "../utils/recommend";
 
 const SLEEP_OPTIONS = [0, 15, 30, 60];

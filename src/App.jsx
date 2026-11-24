@@ -7,6 +7,7 @@ import {
   useNavigate,
 } from "react-router-dom";
 import { Settings as SettingsIcon } from "lucide-react";
+import sonariSparkle from "./assets/sonari-sparkle.png";
 
 import Navigation from "./components/Navigation";
 import Home from "./components/Home";
@@ -19,10 +20,9 @@ import MiniPlayer from "./components/MiniPlayer";
 import FullPlayer from "./components/FullPlayer";
 import AudioEngine from "./components/AudioEngine";
 import AiPage from "./components/AiPage";
-
 import Artist from "./pages/Artist";
-
 import { usePlayer } from "./store/playerStore";
+import SparkleLoader from "./components/SparkleLoader";
 
 function ScrollToTop() {
   const { pathname } = useLocation();
@@ -35,7 +35,8 @@ function ScrollToTop() {
 }
 
 function App() {
-  const initAuth = useAuth((s) => s.initAuth);
+  const initAuth = useAuth((state) => state.initAuth);
+  const authLoading = useAuth((state) => state.loading);
 
   useEffect(() => {
     if (typeof initAuth === "function") {
@@ -45,10 +46,9 @@ function App() {
 
   const navigate = useNavigate();
   const location = useLocation();
-
-  const closeFull = usePlayer((s) => s.closeFull);
+  const closeFull = usePlayer((state) => state.closeFull);
   const isFullPlayerOpen = usePlayer(
-    (s) => s.isFullPlayerOpen
+    (state) => state.isFullPlayerOpen
   );
 
   useLayoutEffect(() => {
@@ -56,9 +56,7 @@ function App() {
   }, []);
 
   function navigateTo(page) {
-    if (typeof closeFull === "function") {
-      closeFull();
-    }
+    closeFull();
 
     const paths = {
       home: "/",
@@ -79,60 +77,80 @@ function App() {
         ? "home"
         : location.pathname.split("/")[1];
 
+  const hasMainNavigation = [
+    "/",
+    "/search",
+    "/ai",
+    "/library",
+    "/you",
+  ].includes(location.pathname);
+
   return (
     <div className="app">
       <ScrollToTop />
 
-      <header className="app-header">
-        <div className="logo">
-          <span>sonari</span>
-          <span>.</span>
-        </div>
+      {authLoading && <SparkleLoader fullscreen label="Loading Sonari" />}
 
-        <div className="header-actions">
-          <button
-            className="theme-toggle"
-            type="button"
-            onClick={() => navigateTo("settings")}
-            aria-label="Settings"
-            title="Settings"
-          >
-            <SettingsIcon size={18} />
-          </button>
-        </div>
-      </header>
-
-      <div
-        className="page-transition"
-        key={location.pathname}
-      >
-        <Routes>
-          <Route path="/" element={<Home />} />
-          <Route path="/search" element={<Search />} />
-          <Route path="/artist/:artistId" element={<Artist />} />
-          <Route path="/library" element={<Library />} />
-          <Route path="/you" element={<You />} />
-          <Route path="/settings" element={<Settings />} />
-          <Route path="/ai" element={<AiPage />} />
-
-          <Route
-            path="*"
-            element={<ComingSoon title="Page not found" />}
-          />
-        </Routes>
-      </div>
-
-      <AudioEngine />
-      <MiniPlayer />
-
-      {isFullPlayerOpen && <FullPlayer />}
-
-      {!isFullPlayerOpen && (
+      <div className="app-shell">
         <Navigation
           activePage={activePage}
           setActivePage={navigateTo}
         />
-      )}
+
+        <div className="app-main">
+          {hasMainNavigation && (
+            <header className="app-header">
+              <img
+                className="app-logo"
+                src={sonariSparkle}
+                alt="Sonari"
+              />
+
+              <div className="header-actions">
+                <button
+                  className="theme-toggle"
+                  type="button"
+                  onClick={() => navigateTo("settings")}
+                  aria-label="Settings"
+                  title="Settings"
+                >
+                  <SettingsIcon size={18} />
+                </button>
+              </div>
+            </header>
+          )}
+
+          <div
+            className={`page-transition${
+  location.pathname.startsWith("/artist/")
+    ? " artist-route"
+    : ""
+}`}
+          >
+            <Routes>
+              <Route path="/" element={<Home />} />
+              <Route path="/search" element={<Search />} />
+              <Route
+                path="/artist/:artistId"
+                element={<Artist />}
+              />
+              <Route path="/library" element={<Library />} />
+              <Route path="/you" element={<You />} />
+              <Route path="/settings" element={<Settings />} />
+              <Route path="/ai" element={<AiPage />} />
+              <Route
+                path="*"
+                element={<ComingSoon title="Page not found" />}
+              />
+            </Routes>
+          </div>
+
+          {!isFullPlayerOpen && <MiniPlayer />}
+        </div>
+      </div>
+
+      <AudioEngine />
+      {isFullPlayerOpen && <FullPlayer />}
     </div>
   );
 }

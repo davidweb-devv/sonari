@@ -1,6 +1,10 @@
-
-import { useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { usePlayer } from "../store/playerStore";
+import {
+  clearCachedStream,
+  resolveTrackStream,
+} from "../services/streamResolver";
+import YouTubePlayerBridge from "./YoutubePlayerBridge";
 
 function createSessionId(song) {
   return song
@@ -8,8 +12,32 @@ function createSessionId(song) {
     : null;
 }
 
+function normalizeStreamResult(result, song) {
+  if (!result && song?.previewUrl) {
+    return { kind: "audio", url: song.previewUrl };
+  }
+  if (typeof result === "string") {
+    return { kind: "audio", url: result };
+  }
+  if (result?.kind === "youtube" && result?.videoId) {
+    return { kind: "youtube", videoId: result.videoId };
+  }
+  if (result?.kind === "audio" && result?.url) {
+    return { kind: "audio", url: result.url };
+  }
+  if (song?.previewUrl) {
+    return { kind: "audio", url: song.previewUrl };
+  }
+  return null;
+}
+
 export default function AudioEngine() {
   const audioRef = useRef(null);
+  const ytPlayerRef = useRef(null);
+  const resolveTokenRef = useRef(0);
+
+  const [resolvedStream, setResolvedStream] = useState(null);
+  const [ytSeekTarget, setYtSeekTarget] = useState(null);
 
   const listenedSecondsRef = useRef(0);
   const lastCurrentTimeRef = useRef(null);
@@ -28,10 +56,12 @@ export default function AudioEngine() {
   const setStatus = usePlayer((state) => state.setStatus);
   const handleEnded = usePlayer((state) => state.handleEnded);
 
-  const isPreview = Boolean(song?.previewUrl);
+  const isYouTube = resolvedStream?.kind === "youtube" && Boolean(resolvedStream?.videoId);
+  const audioSrc = resolvedStream?.kind === "audio" ? resolvedStream.url : null;
+  const hasPlayableSource = Boolean(isYouTube || audioSrc || song?.previewUrl);
 
   // Save the latest duration to the existing listening event.
-  function saveListeningDuration() {
+  const saveListeningDuration = useCallback(() => {
     const sessionId = sessionIdRef.current;
 
     if (!sessionId || !countedRef.current) return;
@@ -41,9 +71,7 @@ export default function AudioEngine() {
     usePlayer.setState((state) => {
       const events = state.listeningEvents || [];
 
-      const exists = events.some(
-        (event) => event.sessionId === sessionId
-      );
+      const exists = events.some((event) => event.sessionId === sessionId);
 
       if (!exists) return state;
 
@@ -60,38 +88,118 @@ export default function AudioEngine() {
     });
 
     lastSavedSecondRef.current = Math.floor(seconds);
-  }
+  }, []);
 
-  // Reset listening progress for a new track.
+  // Shared progress tracker for both <audio> and YouTube IFrame playback.
+  const trackProgressSample = useCallback(
+    (currentTime, duration, activePlaying) => {
+      if (
+        !activePlaying ||
+        !Number.isFinite(currentTime) ||
+        currentTime < 0
+      ) {
+        return;
+      }
+
+      const previousTime = lastCurrentTimeRef.current;
+      lastCurrentTimeRef.current = currentTime;
+
+      if (previousTime === null) return;
+
+      const difference = currentTime - previousTime;
+
+      // Ignore seeking and unexpected timeline jumps.
+      if (difference <= 0 || difference > 2.5) return;
+
+      listenedSecondsRef.current += difference;
+
+      const threshold =
+        Number.isFinite(duration) && duration > 0
+          ? Math.min(30, duration / 2)
+          : 15;
+
+      // Qualify the play only once.
+      if (!countedRef.current && listenedSecondsRef.current >= threshold) {
+        const currentSong = usePlayer.getState().song;
+        const sessionId = sessionIdRef.current;
+
+        if (!currentSong || !sessionId) return;
+
+        const recordListening = usePlayer.getState().recordListening;
+
+        if (typeof recordListening === "function") {
+          recordListening(currentSong, sessionId, listenedSecondsRef.current);
+
+          countedRef.current = true;
+          saveListeningDuration();
+        }
+      }
+
+      // Continue saving actual listening time after qualification.
+      if (countedRef.current) {
+        const currentWholeSecond = Math.floor(listenedSecondsRef.current);
+
+        if (currentWholeSecond > lastSavedSecondRef.current) {
+          saveListeningDuration();
+        }
+      }
+    },
+    [saveListeningDuration]
+  );
+
+  // Resolve full track stream when song changes.
   useEffect(() => {
-    // Save the previous track before starting a new session.
     saveListeningDuration();
 
     listenedSecondsRef.current = 0;
     lastCurrentTimeRef.current = null;
     countedRef.current = false;
     lastSavedSecondRef.current = 0;
-
+    setYtSeekTarget(null);
     sessionIdRef.current = createSessionId(song);
+
+    const token = ++resolveTokenRef.current;
+
+    if (!song) {
+      setResolvedStream(null);
+      return () => {
+        saveListeningDuration();
+      };
+    }
+
+    setResolvedStream(null);
+    setStatus("loading");
+
+    resolveTrackStream(song)
+      .then((result) => {
+        if (resolveTokenRef.current !== token) return;
+        setResolvedStream(normalizeStreamResult(result, song));
+      })
+      .catch(() => {
+        if (resolveTokenRef.current !== token) return;
+        setResolvedStream(
+          song.previewUrl ? { kind: "audio", url: song.previewUrl } : null
+        );
+      });
 
     return () => {
       saveListeningDuration();
     };
-  }, [song?.id, song?.qid, song?.previewUrl]);
+  }, [song?.id, song?.qid, song?.previewUrl, setStatus, saveListeningDuration]);
 
-  // Synchronize volume.
+  // Synchronize HTML5 <audio> volume.
   useEffect(() => {
     const audio = audioRef.current;
-    if (!audio || !isPreview) return;
+    if (!audio || !hasPlayableSource) return;
 
     audio.volume = Math.max(0, Math.min(1, volume ?? 1));
     audio.muted = Boolean(isMuted);
-  }, [isPreview, volume, isMuted]);
+  }, [hasPlayableSource, volume, isMuted]);
 
-  // Start or pause playback.
+  // Start or pause HTML5 <audio> playback once an audio source is ready.
   useEffect(() => {
     const audio = audioRef.current;
-    if (!audio || !isPreview) return;
+    if (!audio || !audioSrc) return;
 
     if (!isPlaying) {
       audio.pause();
@@ -100,97 +208,23 @@ export default function AudioEngine() {
     }
 
     audio.play().catch((error) => {
-      console.warn("Preview playback could not start:", error);
+      console.warn("Playback could not start:", error);
       setStatus("error");
     });
-  }, [
-    song?.id,
-    song?.qid,
-    song?.previewUrl,
-    isPlaying,
-    isPreview,
-    setStatus,
-  ]);
+  }, [song?.id, song?.qid, audioSrc, isPlaying, setStatus]);
 
-  // Record genuine playback progress.
-  function trackListeningProgress(audio) {
-    if (
-      !audio ||
-      audio.paused ||
-      audio.seeking ||
-      audio.ended
-    ) {
-      return;
-    }
-
-    const currentTime = audio.currentTime;
-    const previousTime = lastCurrentTimeRef.current;
-
-    lastCurrentTimeRef.current = currentTime;
-
-    if (previousTime === null) return;
-
-    const difference = currentTime - previousTime;
-
-    // Ignore seeking and unexpected timeline jumps.
-    if (difference <= 0 || difference > 2.5) return;
-
-    listenedSecondsRef.current += difference;
-
-    const duration = audio.duration;
-
-    const threshold =
-      Number.isFinite(duration) && duration > 0
-        ? Math.min(30, duration / 2)
-        : 15;
-
-    // Qualify the play only once.
-    if (!countedRef.current &&
-        listenedSecondsRef.current >= threshold) {
-      const currentSong = usePlayer.getState().song;
-      const sessionId = sessionIdRef.current;
-
-      if (!currentSong || !sessionId) return;
-
-      const recordListening =
-        usePlayer.getState().recordListening;
-
-      if (typeof recordListening === "function") {
-        recordListening(
-          currentSong,
-          sessionId,
-          listenedSecondsRef.current
-        );
-
-        countedRef.current = true;
-        saveListeningDuration();
-      }
-    }
-
-    // Continue saving actual listening time after qualification.
-    if (countedRef.current) {
-      const currentWholeSecond = Math.floor(
-        listenedSecondsRef.current
-      );
-
-      if (currentWholeSecond > lastSavedSecondRef.current) {
-        saveListeningDuration();
-      }
-    }
-  }
-
-  // Continuously track playback.
+  // Continuously track HTML5 <audio> playback.
   useEffect(() => {
     const audio = audioRef.current;
 
-    if (!audio || !isPreview || !isPlaying) return;
+    if (!audio || !audioSrc || !isPlaying) return;
 
     let animationFrame;
 
     function updateProgress() {
       if (!audio.paused && !audio.ended) {
         setTime(audio.currentTime, audio.duration);
-        trackListeningProgress(audio);
+        trackProgressSample(audio.currentTime, audio.duration, true);
       }
 
       animationFrame = requestAnimationFrame(updateProgress);
@@ -199,29 +233,30 @@ export default function AudioEngine() {
     animationFrame = requestAnimationFrame(updateProgress);
 
     return () => cancelAnimationFrame(animationFrame);
-  }, [
-    isPreview,
-    isPlaying,
-    song?.id,
-    song?.qid,
-    setTime,
-  ]);
+  }, [audioSrc, isPlaying, song?.id, song?.qid, setTime, trackProgressSample]);
 
-  // Handle seeking without counting skipped sections.
+  // Handle seeking for HTML5 <audio> and YouTube players.
   useEffect(() => {
-    const audio = audioRef.current;
+    if (seekTo == null || !resolvedStream) return;
 
-    if (!audio || !isPreview || seekTo == null) return;
+    if (isYouTube) {
+      const duration = ytPlayerRef.current?.getDuration?.() || 0;
+      const clamped =
+        duration > 0 ? Math.max(0, Math.min(seekTo, duration)) : Math.max(0, seekTo);
+      setYtSeekTarget(clamped);
+      lastCurrentTimeRef.current = clamped;
+      setTime(clamped, duration || undefined);
+      clearSeek();
+      return;
+    }
+
+    const audio = audioRef.current;
+    if (!audio || !audioSrc) return;
 
     const seek = () => {
-      const maxTime = Number.isFinite(audio.duration)
-        ? audio.duration
-        : 0;
+      const maxTime = Number.isFinite(audio.duration) ? audio.duration : 0;
 
-      audio.currentTime = Math.max(
-        0,
-        Math.min(seekTo, maxTime)
-      );
+      audio.currentTime = Math.max(0, Math.min(seekTo, maxTime));
 
       lastCurrentTimeRef.current = audio.currentTime;
 
@@ -242,44 +277,126 @@ export default function AudioEngine() {
     }
   }, [
     seekTo,
-    isPreview,
+    resolvedStream,
+    isYouTube,
+    audioSrc,
     song?.id,
     song?.qid,
     clearSeek,
     setTime,
   ]);
 
-  if (!song || !isPreview) return null;
+  const triggerTrackEndOrRepeat = useCallback(() => {
+    saveListeningDuration();
+
+    if (usePlayer.getState().repeat === "one") {
+      listenedSecondsRef.current = 0;
+      countedRef.current = false;
+      lastCurrentTimeRef.current = 0;
+      lastSavedSecondRef.current = 0;
+      sessionIdRef.current = createSessionId(usePlayer.getState().song);
+
+      if (isYouTube && ytPlayerRef.current) {
+        ytPlayerRef.current.seekTo?.(0, true);
+        ytPlayerRef.current.playVideo?.();
+        setTime(0, ytPlayerRef.current.getDuration?.() || undefined);
+        return;
+      }
+
+      const audio = audioRef.current;
+      if (!audio) return;
+
+      audio.currentTime = 0;
+      audio.play().catch((error) => {
+        console.warn("Repeat playback could not start:", error);
+        setStatus("error");
+      });
+    } else {
+      handleEnded();
+    }
+  }, [saveListeningDuration, isYouTube, setTime, setStatus, handleEnded]);
+
+  if (!song || !resolvedStream) return null;
+
+  if (isYouTube) {
+    const effectiveVolume = isMuted ? 0 : Math.max(0, Math.min(1, volume ?? 1));
+
+    return (
+      <YouTubePlayerBridge
+        key={`${song.qid || song.id}-${resolvedStream.videoId}`}
+        videoId={resolvedStream.videoId}
+        isPlaying={isPlaying}
+        volume={effectiveVolume}
+        seekToSec={ytSeekTarget}
+        onReady={(player) => {
+          ytPlayerRef.current = player;
+          const duration = player.getDuration?.() || 0;
+          if (duration > 0) {
+            setTime(0, duration);
+          }
+        }}
+        onStateChange={(state) => {
+          // YT.PlayerState: PLAYING = 1, PAUSED = 2, BUFFERING = 3
+          if (state === 1) {
+            lastCurrentTimeRef.current =
+              ytPlayerRef.current?.getCurrentTime?.() ??
+              lastCurrentTimeRef.current;
+            setStatus("playing");
+          } else if (state === 2) {
+            lastCurrentTimeRef.current = null;
+            saveListeningDuration();
+            setStatus("paused");
+          } else if (state === 3) {
+            setStatus("loading");
+          }
+        }}
+        onTimeUpdate={(currentTime) => {
+          const duration = ytPlayerRef.current?.getDuration?.() || 0;
+          setTime(currentTime, duration || undefined);
+          trackProgressSample(currentTime, duration, isPlaying);
+        }}
+        onDurationChange={(duration) => {
+          const currentTime = ytPlayerRef.current?.getCurrentTime?.() || 0;
+          setTime(currentTime, duration);
+        }}
+        onEnded={triggerTrackEndOrRepeat}
+        onError={async () => {
+          clearCachedStream(song);
+
+          if (song.previewUrl) {
+            setResolvedStream({ kind: "audio", url: song.previewUrl });
+            return;
+          }
+
+          setStatus("error");
+        }}
+      />
+    );
+  }
 
   return (
     <audio
-      key={song.qid || song.id}
+      key={`${song.qid || song.id}-${audioSrc}`}
       ref={audioRef}
-      src={song.previewUrl}
+      src={audioSrc}
       preload="metadata"
       onLoadedMetadata={(event) => {
-        setTime(
-          event.currentTarget.currentTime,
-          event.currentTarget.duration
-        );
+        setTime(event.currentTarget.currentTime, event.currentTarget.duration);
       }}
       onTimeUpdate={(event) => {
         const audio = event.currentTarget;
 
         setTime(audio.currentTime, audio.duration);
-        trackListeningProgress(audio);
+        trackProgressSample(audio.currentTime, audio.duration, !audio.paused);
       }}
       onSeeking={(event) => {
-        lastCurrentTimeRef.current =
-          event.currentTarget.currentTime;
+        lastCurrentTimeRef.current = event.currentTarget.currentTime;
       }}
       onSeeked={(event) => {
-        lastCurrentTimeRef.current =
-          event.currentTarget.currentTime;
+        lastCurrentTimeRef.current = event.currentTarget.currentTime;
       }}
       onPlay={(event) => {
-        lastCurrentTimeRef.current =
-          event.currentTarget.currentTime;
+        lastCurrentTimeRef.current = event.currentTarget.currentTime;
 
         setStatus("playing");
       }}
@@ -291,37 +408,18 @@ export default function AudioEngine() {
           setStatus("paused");
         }
       }}
-      onEnded={() => {
-        saveListeningDuration();
+      onEnded={triggerTrackEndOrRepeat}
+      onError={async () => {
+        clearCachedStream(song);
 
-        if (usePlayer.getState().repeat === "one") {
-          const audio = audioRef.current;
-          if (!audio) return;
-
-          // Start a fresh listening session for the repeat.
-          listenedSecondsRef.current = 0;
-          countedRef.current = false;
-          lastCurrentTimeRef.current = 0;
-          lastSavedSecondRef.current = 0;
-
-          sessionIdRef.current = createSessionId(
-            usePlayer.getState().song
-          );
-
-          audio.currentTime = 0;
-
-          audio.play().catch((error) => {
-            console.warn(
-              "Repeat playback could not start:",
-              error
-            );
-            setStatus("error");
-          });
-        } else {
-          handleEnded();
+        // If a full stream failed and we haven't fallen back to previewUrl yet, try previewUrl
+        if (song.previewUrl && audioSrc !== song.previewUrl) {
+          setResolvedStream({ kind: "audio", url: song.previewUrl });
+          return;
         }
+
+        setStatus("error");
       }}
-      onError={() => setStatus("error")}
     />
   );
 }
