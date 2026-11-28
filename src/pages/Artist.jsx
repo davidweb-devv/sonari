@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 
 import { usePlayer } from "../store/playerStore";
+import { useArtistPhoto } from "../hooks/useArtistPhoto";
 import { useLibrary } from "../store/libraryStore";
 import { shuffled } from "../utils/shuffle";
 import { isSameTrack } from "../utils/trackUtils";
@@ -24,6 +25,7 @@ import {
   getSonariArtist,
   getSonariArtistTracks,
   getSonariArtistAlbums,
+  getSonariAlbum,
 } from "../services/musicService";
 
 import "./Artist.css";
@@ -124,8 +126,20 @@ function Artist() {
 
   function playArtistTracks(selectedTrack, playlist = tracks) {
     if (!playlist.length) return;
-
     play(selectedTrack, playlist);
+  }
+
+    function openAlbum(album) {
+    navigate(`/album/${encodeURIComponent(album.id)}`);
+  }
+
+  // The small play button on a card plays the album without opening it.
+  async function playAlbum(album) {
+    const result = await getSonariAlbum(album.id);
+
+    if (!result?.tracks.length) return;
+
+    play(result.tracks[0], result.tracks);
   }
 
   function handleTrackAction(track) {
@@ -137,7 +151,9 @@ function Artist() {
     playArtistTracks(track);
   }
 
-  const heroImage =
+   const artistPhoto = useArtistPhoto(artist?.name);
+   const heroImage =
+    artistPhoto ||
     artist?.image ||
     tracks[0]?.image ||
     "";
@@ -434,9 +450,20 @@ function Artist() {
                 const year = getReleaseYear(album.releaseDate);
 
                 return (
-                  <article
+                 <article
                     className="artist-album-card"
                     key={album.id}
+                    role="link"
+                    tabIndex={0}
+                    onClick={() => openAlbum(album)}
+                    onKeyDown={(event) => {
+                      if (event.target !== event.currentTarget) return;
+
+                      if (event.key === "Enter" || event.key === " ") {
+                        event.preventDefault();
+                        openAlbum(album);
+                      }
+                    }}
                   >
                     <div className="artist-album-artwork">
                       {album.image ? (
@@ -474,17 +501,18 @@ function Artist() {
                       </span>
                     </div>
 
-                    {album.albumUrl && (
-                      <a
-                        className="artist-album-link"
-                        href={album.albumUrl}
-                        target="_blank"
-                        rel="noreferrer"
-                        aria-label={`View ${album.title} on Apple Music`}
-                      >
-                        <Play size={15} />
-                      </a>
-                    )}
+                 <button
+                      className="artist-album-link"
+                      type="button"
+                      aria-label={`Play ${album.title}`}
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        playAlbum(album);
+                      }}
+                    >
+                      <Play size={15} />
+                    </button>
+                    
                   </article>
                 );
               })}

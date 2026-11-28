@@ -1,4 +1,4 @@
-import { House, Search, Library, User } from "lucide-react";
+import { House, Search, Library, User, Settings} from "lucide-react";
 import { useRef, useState } from "react";
 import { usePlayer } from "../store/playerStore";
 import sonariSparkle from "../assets/sonari-sparkle.png";
@@ -111,6 +111,18 @@ function Navigation({ activePage, setActivePage }) {
             );
           })}
         </nav>
+
+        <div className="sidebar-footer">
+          <button 
+          className= {`sidebar-link ${
+            activePage === "settings" ? "active" :""
+          }`}
+          onClick={() => setActivePage("settings")}
+          >
+            <Settings className= "nav-icon" />
+            <span>Settings</span>
+          </button>
+        </div>
 
         <button
           className="sidebar-resize-handle"

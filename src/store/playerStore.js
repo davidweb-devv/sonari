@@ -1,4 +1,3 @@
-
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 
@@ -211,6 +210,15 @@ export const usePlayer = create(
 
         set((state) => ({
           upNext: [...state.upNext, withQid(song)],
+        }));
+      },
+
+            // Add several songs to the end of the queue (used by autoplay)
+      appendToUpNext: (songs) => {
+        if (!Array.isArray(songs) || songs.length === 0) return;
+
+        set((state) => ({
+          upNext: [...state.upNext, ...songs.map(withQid)],
         }));
       },
 

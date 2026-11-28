@@ -22,7 +22,11 @@ import AudioEngine from "./components/AudioEngine";
 import AiPage from "./components/AiPage";
 import Artist from "./pages/Artist";
 import { usePlayer } from "./store/playerStore";
+import { startAutoRadio } from "./services/radio";
+import Album from "./pages/Album";
 import SparkleLoader from "./components/SparkleLoader";
+import { startPrefetch } from "./services/prefetch";
+import { loadYouTubeIframeAPI } from "./components/YoutubePlayerBridge";
 
 function ScrollToTop() {
   const { pathname } = useLocation();
@@ -43,6 +47,19 @@ function App() {
       initAuth();
     }
   }, [initAuth]);
+      useEffect(() => {
+    const stopRadio = startAutoRadio();
+    const stopPrefetch = startPrefetch();
+
+    // Download YouTube's player script once the first screen has painted.
+    const timer = setTimeout(loadYouTubeIframeAPI, 1000);
+
+    return () => {
+      stopRadio();
+      stopPrefetch();
+      clearTimeout(timer);
+    };
+  }, []);
 
   const navigate = useNavigate();
   const location = useLocation();
@@ -71,7 +88,7 @@ function App() {
   }
 
   const activePage =
-    location.pathname.startsWith("/artist/")
+  location.pathname.startsWith("/album/") || location.pathname.startsWith("/artist/")
       ? "search"
       : location.pathname === "/"
         ? "home"
@@ -108,7 +125,7 @@ function App() {
 
               <div className="header-actions">
                 <button
-                  className="theme-toggle"
+                  className="theme-toggle mobile-settings-toggle"
                   type="button"
                   onClick={() => navigateTo("settings")}
                   aria-label="Settings"
@@ -142,6 +159,7 @@ function App() {
                 path="*"
                 element={<ComingSoon title="Page not found" />}
               />
+              <Route path="/album/:albumId" element={<Album />} />
             </Routes>
           </div>
 

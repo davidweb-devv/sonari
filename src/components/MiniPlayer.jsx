@@ -99,7 +99,13 @@ export default function MiniPlayer() {
       : song.artist;
 
   return (
-    <div className="mini-player" aria-label="Now playing">
+    <div
+  className="mini-player"
+  aria-label="Now playing"
+  style={{
+    "--mini-art": `url("${song.image}")`,
+  }}
+>
       <button
         type="button"
         className="mini-open"

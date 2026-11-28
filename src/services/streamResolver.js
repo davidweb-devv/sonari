@@ -1,5 +1,60 @@
+import { readStorage, writeStorage } from "../utils/storage";
+
 const PIPED_SEARCH_ENDPOINTS = ["/api/piped"];
-const streamCache = new Map();
+const YOUTUBE_API_KEY = import.meta.env.VITE_YOUTUBE_API_KEY;
+const YOUTUBE_SEARCH_URL = "https://www.googleapis.com/youtube/v3/search";
+const PIPED_COOLDOWN_MS = 2 * 60 * 1000;
+
+// When Piped fails, skip it for a couple of minutes instead of making
+// every song wait for it.
+let pipedDownUntil = 0;
+
+const STREAM_CACHE_KEY = "sonari-stream-cache-v1";
+const STREAM_CACHE_MAX_AGE_MS = 60 * 24 * 60 * 60 * 1000;
+const STREAM_CACHE_MAX_ENTRIES = 500;
+
+const streamCache = new Map(); // key -> { videoId, matched, savedAt }
+const inflight = new Map(); // key -> promise for a lookup already running
+const BLOCKED_VIDEOS_KEY = "sonari-blocked-videos-v1";
+const MAX_BLOCKED_VIDEOS = 1000;
+
+// Videos YouTube refuses to play inside our player. Remembered for good.
+const blockedVideos = new Set(readStorage(BLOCKED_VIDEOS_KEY, []));
+
+export function markVideoBlocked(videoId) {
+  if (!videoId) return;
+
+  blockedVideos.add(videoId);
+
+  // A Set remembers insertion order, so the oldest entry comes first.
+  while (blockedVideos.size > MAX_BLOCKED_VIDEOS) {
+    blockedVideos.delete(blockedVideos.values().next().value);
+  }
+
+  writeStorage(BLOCKED_VIDEOS_KEY, [...blockedVideos]);
+}
+
+function loadStreamCache() {
+  const saved = readStorage(STREAM_CACHE_KEY, {});
+  const now = Date.now();
+
+  Object.entries(saved).forEach(([key, entry]) => {
+    if (entry?.videoId && now - entry.savedAt < STREAM_CACHE_MAX_AGE_MS) {
+      streamCache.set(key, entry);
+    }
+  });
+}
+
+function saveStreamCache() {
+  // A Map remembers insertion order, so the oldest entries come first.
+  while (streamCache.size > STREAM_CACHE_MAX_ENTRIES) {
+    streamCache.delete(streamCache.keys().next().value);
+  }
+
+  writeStorage(STREAM_CACHE_KEY, Object.fromEntries(streamCache));
+}
+
+loadStreamCache();
 
 function normalizeText(value = "") {
   return String(value)
@@ -129,6 +184,10 @@ function scoreCandidate({
     score += 25;
   }
 
+    // "Artist - Topic" channels are auto-generated from the distributor's
+  // audio, and usually allow embedding, unlike many official video uploads.
+  if (/\btopic\b/i.test(candidateArtist)) score += 15;
+
   const softVariantFlags = [
     "remix",
     "cover",
@@ -162,7 +221,7 @@ function scoreCandidate({
   return score;
 }
 
-async function fetchWithTimeout(url, timeoutMs = 12000) {
+async function fetchWithTimeout(url, timeoutMs = 5000) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
 
@@ -175,6 +234,19 @@ async function fetchWithTimeout(url, timeoutMs = 12000) {
   }
 }
 
+// Slow networks often fail once and then succeed, so try one more time.
+// A timeout is the exception: waiting another 8 seconds would be worse.
+async function fetchWithRetry(url) {
+  try {
+    return await fetchWithTimeout(url);
+  } catch (error) {
+    if (error.name === "AbortError") throw error;
+
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    return fetchWithTimeout(url);
+  }
+}
+
 function extractVideoId(item) {
   if (item?.url && item.url.includes("v=")) {
     return item.url.split("v=")[1].split("&")[0];
@@ -182,76 +254,199 @@ function extractVideoId(item) {
   return item?.id || null;
 }
 
-export async function resolveTrackStream(song, { forceRefresh = false } = {}) {
-  if (!song) return null;
-
-  const cacheKey = `${normalizeText(song.title)}::${normalizeText(
+function getCacheKey(song) {
+  return `${normalizeText(song.title)}::${normalizeText(
     song.artist
   )}::${song.durationMs || ""}`;
+}
 
-  if (!forceRefresh && streamCache.has(cacheKey)) {
-    return streamCache.get(cacheKey);
-  }
+// Instant, no network: returns the remembered answer or null.
+export function getCachedStream(song) {
+  if (!song) return null;
 
+  const entry = streamCache.get(getCacheKey(song));
+  if (!entry) return null;
+
+  return {
+    kind: "youtube",
+    videoId: entry.videoId,
+    source: "cache",
+    matched: entry.matched,
+  };
+}
+
+// Every source is turned into the same shape:
+// { videoId, title, uploader, durationMs }
+async function searchPiped(song) {
   const cleanTitle = normalizeText(song.title) || song.title;
   const cleanArtist = normalizeText(song.artist) || song.artist;
   const query = encodeURIComponent(`${cleanArtist} ${cleanTitle}`.trim());
 
-  let resolved = null;
-
   for (const endpoint of PIPED_SEARCH_ENDPOINTS) {
     try {
-      const data = await fetchWithTimeout(
+      const data = await fetchWithRetry(
         `${endpoint}/search?q=${query}&filter=music_songs`
       );
       const items = Array.isArray(data?.items) ? data.items : [];
 
-      const ranked = items
-        .map((item) => {
-          const videoId = extractVideoId(item);
-          if (!videoId) return null;
-
-          const candidateTitle = item?.title || "";
-          const candidateArtist = item?.uploaderName || "";
-          const candidateDurationMs =
+      return items
+        .map((item) => ({
+          videoId: extractVideoId(item),
+          title: item?.title || "",
+          uploader: item?.uploaderName || "",
+          durationMs:
             typeof item?.duration === "number" && item.duration > 0
               ? item.duration * 1000
-              : null;
-
-          const score = scoreCandidate({
-            targetTitle: song.title,
-            targetArtist: song.artist,
-            targetDurationMs: song.durationMs,
-            candidateTitle,
-            candidateArtist,
-            candidateDurationMs,
-          });
-
-          return { videoId, candidateTitle, candidateArtist, score };
-        })
-        .filter(
-          (entry) => entry && Number.isFinite(entry.score) && entry.score >= 40
-        )
-        .sort((a, b) => b.score - a.score);
-
-      console.log("[Sonari Stream] YouTube IDs ranked:", ranked);
-
-      if (ranked.length > 0) {
-        resolved = {
-          kind: "youtube",
-          videoId: ranked[0].videoId,
-          source: `piped-search (${endpoint})`,
-          matched: `${ranked[0].candidateTitle} — ${ranked[0].candidateArtist} (score: ${ranked[0].score})`,
-        };
-        break;
-      }
+              : null,
+        }))
+        .filter((candidate) => candidate.videoId);
     } catch (err) {
       console.warn("[Sonari Stream] Search failed:", endpoint, err?.message);
     }
   }
 
-  if (!resolved && song.previewUrl) {
-    resolved = {
+  throw new Error("Piped is unavailable");
+}
+
+// YouTube's own search, limited to videos whose owners allow embedding.
+// This is what stops error 150 at the source.
+async function searchEmbeddable(song) {
+  if (!YOUTUBE_API_KEY) return [];
+
+  const params = new URLSearchParams({
+    part: "snippet",
+    type: "video",
+    videoCategoryId: "10",
+    videoEmbeddable: "true",
+    maxResults: "8",
+    q: `${song.artist} ${song.title}`,
+    key: YOUTUBE_API_KEY,
+  });
+
+  const data = await fetchWithTimeout(
+    `${YOUTUBE_SEARCH_URL}?${params.toString()}`,
+    8000
+  );
+
+  return (data?.items ?? [])
+    .map((item) => ({
+      videoId: item?.id?.videoId,
+      title: item?.snippet?.title || "",
+      uploader: item?.snippet?.channelTitle || "",
+      durationMs: null, // search results don't include duration
+    }))
+    .filter((candidate) => candidate.videoId);
+}
+
+function rankCandidates(song, candidates) {
+  return candidates
+    .map((candidate) => ({
+      ...candidate,
+      score: scoreCandidate({
+        targetTitle: song.title,
+        targetArtist: song.artist,
+        targetDurationMs: song.durationMs,
+        candidateTitle: candidate.title,
+        candidateArtist: candidate.uploader,
+        candidateDurationMs: candidate.durationMs,
+      }),
+    }))
+    .filter(
+      (entry) =>
+        Number.isFinite(entry.score) &&
+        entry.score >= 40 &&
+        !blockedVideos.has(entry.videoId)
+    )
+    .sort((a, b) => b.score - a.score);
+}
+
+function toStream(entry, source) {
+  return {
+    kind: "youtube",
+    videoId: entry.videoId,
+    source,
+    matched: `${entry.title} — ${entry.uploader} (score: ${entry.score})`,
+  };
+}
+
+// Asks YouTube whether a video may be embedded, without needing an API key.
+// Returns "ok", "blocked", or "unknown" (we couldn't tell, so don't guess).
+async function checkEmbeddable(videoId) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 3000);
+
+  try {
+    const watchUrl = `https://www.youtube.com/watch?v=${videoId}`;
+    const res = await fetch(
+      `https://www.youtube.com/oembed?format=json&url=${encodeURIComponent(
+        watchUrl
+      )}`,
+      { signal: controller.signal }
+    );
+
+    if (res.ok) return "ok";
+
+    // 401 = the owner disabled embedding. 404 = removed or private.
+    if (res.status === 401 || res.status === 404) return "blocked";
+
+    return "unknown";
+  } catch {
+    // Offline, timed out, or the browser refused the request.
+    return "unknown";
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+// Checks the best few matches at once and returns the highest-ranked one
+// that is allowed to play. Blocked ones are remembered for good.
+async function pickEmbeddable(ranked) {
+  const top = ranked.slice(0, 3);
+  const verdicts = await Promise.all(
+    top.map((entry) => checkEmbeddable(entry.videoId))
+  );
+
+  const playable = [];
+
+  top.forEach((entry, index) => {
+    if (verdicts[index] === "blocked") {
+      markVideoBlocked(entry.videoId);
+    } else {
+      playable.push(entry);
+    }
+  });
+
+  return playable[0] ?? null;
+}
+
+async function lookupStream(song, { embeddableOnly = false } = {}) {
+  // Without an API key there is nothing else to try, so keep using Piped.
+  const skipPiped = embeddableOnly && Boolean(YOUTUBE_API_KEY);
+
+  // 1. Piped: free, but slow or down at times.
+  if (!skipPiped && Date.now() >= pipedDownUntil) {
+    try {
+            const ranked = rankCandidates(song, await searchPiped(song));
+      const pick = await pickEmbeddable(ranked);
+
+      if (pick) return toStream(pick, "piped");
+    } catch {
+      pipedDownUntil = Date.now() + PIPED_COOLDOWN_MS;
+    }
+  }
+
+  // 2. YouTube search, embeddable videos only.
+  try {
+    const ranked = rankCandidates(song, await searchEmbeddable(song));
+
+    if (ranked.length > 0) return toStream(ranked[0], "youtube-api");
+  } catch (err) {
+    console.warn("[Sonari Stream] YouTube search failed:", err?.message);
+  }
+
+  // 3. Last resort: the 30-second preview.
+  if (song.previewUrl) {
+    return {
       kind: "audio",
       url: song.previewUrl,
       source: "fallback previewUrl",
@@ -259,22 +454,52 @@ export async function resolveTrackStream(song, { forceRefresh = false } = {}) {
     };
   }
 
-  console.log("[Sonari Stream] Final decision:", {
-    requested: `${song.title} — ${song.artist}`,
-    resolved,
-  });
+  return null;
+}
 
-  if (resolved) {
-    streamCache.set(cacheKey, resolved);
+export function resolveTrackStream(
+  song,
+  { forceRefresh = false, embeddableOnly = false } = {}
+) {
+  if (!song) return Promise.resolve(null);
+
+  const key = getCacheKey(song);
+
+  if (!forceRefresh) {
+    const cached = getCachedStream(song);
+    if (cached) return Promise.resolve(cached);
+
+    // Already being looked up (for example by the prefetcher): share it.
+    if (inflight.has(key)) return inflight.get(key);
   }
 
-  return resolved;
+    const request = lookupStream(song, { embeddableOnly })
+    .then((resolved) => {
+      // Only a real YouTube match is worth remembering. A preview fallback
+      // means the lookup failed, and remembering it would lock the song
+      // to 30 seconds even after the network recovers.
+      if (resolved?.kind === "youtube") {
+        streamCache.delete(key); // re-insert so it counts as newest
+        streamCache.set(key, {
+          videoId: resolved.videoId,
+          matched: resolved.matched,
+          savedAt: Date.now(),
+        });
+        saveStreamCache();
+      }
+
+      return resolved;
+    })
+    .finally(() => inflight.delete(key));
+
+  inflight.set(key, request);
+
+  return request;
 }
 
 export function clearCachedStream(song) {
   if (!song) return;
-  const cacheKey = `${normalizeText(song.title)}::${normalizeText(
-    song.artist
-  )}::${song.durationMs || ""}`;
-  streamCache.delete(cacheKey);
+
+  streamCache.delete(getCacheKey(song));
+  saveStreamCache();
 }

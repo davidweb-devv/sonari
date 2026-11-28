@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { usePlayer } from "../store/playerStore";
 import {
   clearCachedStream,
+  getCachedStream,
+  markVideoBlocked,
   resolveTrackStream,
 } from "../services/streamResolver";
 import YouTubePlayerBridge from "./YoutubePlayerBridge";
@@ -20,7 +22,7 @@ function normalizeStreamResult(result, song) {
     return { kind: "audio", url: result };
   }
   if (result?.kind === "youtube" && result?.videoId) {
-    return { kind: "youtube", videoId: result.videoId };
+    return { kind: "youtube", videoId: result.videoId, matched: result.matched, };
   }
   if (result?.kind === "audio" && result?.url) {
     return { kind: "audio", url: result.url };
@@ -35,6 +37,7 @@ export default function AudioEngine() {
   const audioRef = useRef(null);
   const ytPlayerRef = useRef(null);
   const resolveTokenRef = useRef(0);
+  const ytRetriesRef = useRef(0);
 
   const [resolvedStream, setResolvedStream] = useState(null);
   const [ytSeekTarget, setYtSeekTarget] = useState(null);
@@ -154,6 +157,7 @@ export default function AudioEngine() {
     listenedSecondsRef.current = 0;
     lastCurrentTimeRef.current = null;
     countedRef.current = false;
+    ytRetriesRef.current = 0;
     lastSavedSecondRef.current = 0;
     setYtSeekTarget(null);
     sessionIdRef.current = createSessionId(song);
@@ -162,6 +166,17 @@ export default function AudioEngine() {
 
     if (!song) {
       setResolvedStream(null);
+      return () => {
+        saveListeningDuration();
+      };
+    }
+
+        // Played before? Use the remembered answer in the same render.
+    const cached = getCachedStream(song);
+
+    if (cached) {
+      setResolvedStream(normalizeStreamResult(cached, song));
+
       return () => {
         saveListeningDuration();
       };
@@ -207,7 +222,10 @@ export default function AudioEngine() {
       return;
     }
 
-    audio.play().catch((error) => {
+       audio.play().catch((error) => {
+      // AbortError just means the song changed while it was loading.
+      if (error.name === "AbortError") return;
+
       console.warn("Playback could not start:", error);
       setStatus("error");
     });
@@ -316,15 +334,14 @@ export default function AudioEngine() {
     }
   }, [saveListeningDuration, isYouTube, setTime, setStatus, handleEnded]);
 
-  if (!song || !resolvedStream) return null;
+  if (!song) return null;
 
-  if (isYouTube) {
-    const effectiveVolume = isMuted ? 0 : Math.max(0, Math.min(1, volume ?? 1));
+  const effectiveVolume = isMuted ? 0 : Math.max(0, Math.min(1, volume ?? 1));
 
-    return (
+  return (
+    <>
       <YouTubePlayerBridge
-        key={`${song.qid || song.id}-${resolvedStream.videoId}`}
-        videoId={resolvedStream.videoId}
+        videoId={isYouTube ? resolvedStream.videoId : null}
         isPlaying={isPlaying}
         volume={effectiveVolume}
         seekToSec={ytSeekTarget}
@@ -360,8 +377,51 @@ export default function AudioEngine() {
           setTime(currentTime, duration);
         }}
         onEnded={triggerTrackEndOrRepeat}
-        onError={async () => {
+         onError={(code) => {
+          console.warn("YouTube player error:", code, resolvedStream?.matched);
+
+          const failedId = resolvedStream?.videoId;
+
+          // No YouTube video is active, so this is a late echo from the
+          // previous song. Ignore it.
+          if (!failedId) return;
+
+          // 100 = removed, 101 and 150 = the owner blocks embedding.
+          // These will never work here, so remember that for good.
+          if (code === 100 || code === 101 || code === 150) {
+            markVideoBlocked(failedId);
+          }
+
           clearCachedStream(song);
+
+          // Try the next-best match before giving up.
+          if (ytRetriesRef.current < 3) {
+            ytRetriesRef.current += 1;
+
+            const token = ++resolveTokenRef.current;
+
+            setResolvedStream(null);
+
+             resolveTrackStream(song, { forceRefresh: true, embeddableOnly: true })
+              .then((result) => {
+                if (resolveTokenRef.current !== token) return;
+
+                const next = normalizeStreamResult(result, song);
+                setResolvedStream(next);
+                if (!next) setStatus("error");
+              })
+              .catch(() => {
+                if (resolveTokenRef.current !== token) return;
+
+                setResolvedStream(
+                  song.previewUrl
+                    ? { kind: "audio", url: song.previewUrl }
+                    : null
+                );
+              });
+
+            return;
+          }
 
           if (song.previewUrl) {
             setResolvedStream({ kind: "audio", url: song.previewUrl });
@@ -371,55 +431,52 @@ export default function AudioEngine() {
           setStatus("error");
         }}
       />
-    );
-  }
 
-  return (
-    <audio
-      key={`${song.qid || song.id}-${audioSrc}`}
-      ref={audioRef}
-      src={audioSrc}
-      preload="metadata"
-      onLoadedMetadata={(event) => {
-        setTime(event.currentTarget.currentTime, event.currentTarget.duration);
-      }}
-      onTimeUpdate={(event) => {
-        const audio = event.currentTarget;
+      {audioSrc && (
+        <audio
+          key={`${song.qid || song.id}-${audioSrc}`}
+          ref={audioRef}
+          src={audioSrc}
+          preload="auto"
+          onLoadedMetadata={(event) => {
+            setTime(event.currentTarget.currentTime, event.currentTarget.duration);
+          }}
+          onTimeUpdate={(event) => {
+            const audio = event.currentTarget;
+            setTime(audio.currentTime, audio.duration);
+            trackProgressSample(audio.currentTime, audio.duration, !audio.paused);
+          }}
+          onSeeking={(event) => {
+            lastCurrentTimeRef.current = event.currentTarget.currentTime;
+          }}
+          onSeeked={(event) => {
+            lastCurrentTimeRef.current = event.currentTarget.currentTime;
+          }}
+          onPlay={(event) => {
+            lastCurrentTimeRef.current = event.currentTarget.currentTime;
+            setStatus("playing");
+          }}
+          onPause={() => {
+            lastCurrentTimeRef.current = null;
+            saveListeningDuration();
 
-        setTime(audio.currentTime, audio.duration);
-        trackProgressSample(audio.currentTime, audio.duration, !audio.paused);
-      }}
-      onSeeking={(event) => {
-        lastCurrentTimeRef.current = event.currentTarget.currentTime;
-      }}
-      onSeeked={(event) => {
-        lastCurrentTimeRef.current = event.currentTarget.currentTime;
-      }}
-      onPlay={(event) => {
-        lastCurrentTimeRef.current = event.currentTarget.currentTime;
+            if (!audioRef.current?.ended) {
+              setStatus("paused");
+            }
+          }}
+          onEnded={triggerTrackEndOrRepeat}
+          onError={async () => {
+            clearCachedStream(song);
 
-        setStatus("playing");
-      }}
-      onPause={() => {
-        lastCurrentTimeRef.current = null;
-        saveListeningDuration();
+            if (song.previewUrl && audioSrc !== song.previewUrl) {
+              setResolvedStream({ kind: "audio", url: song.previewUrl });
+              return;
+            }
 
-        if (!audioRef.current?.ended) {
-          setStatus("paused");
-        }
-      }}
-      onEnded={triggerTrackEndOrRepeat}
-      onError={async () => {
-        clearCachedStream(song);
-
-        // If a full stream failed and we haven't fallen back to previewUrl yet, try previewUrl
-        if (song.previewUrl && audioSrc !== song.previewUrl) {
-          setResolvedStream({ kind: "audio", url: song.previewUrl });
-          return;
-        }
-
-        setStatus("error");
-      }}
-    />
+            setStatus("error");
+          }}
+        />
+      )}
+    </>
   );
 }

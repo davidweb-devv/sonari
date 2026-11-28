@@ -1,6 +1,5 @@
-
-import { useEffect, useState } from "react";
-import { Search, X, Music2, Users } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { Search, X, Music2 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 
 import SearchResultCard from "../components/SearchResultCard";
@@ -8,9 +7,13 @@ import ActiveTrackIndicator from "../components/ActiveTrackIndicator";
 import { readStorage, writeStorage } from "../utils/storage";
 import { usePlayer } from "../store/playerStore";
 import { isSameTrack } from "../utils/trackUtils";
+import SearchSkeleton from "./SearchSkeleton";
+
 import {
   searchSonariTracks,
   searchSonariArtists,
+  warmUpSearch,
+  getQueryCorrection,
 } from "../services/musicService";
 
 const STORAGE_KEY = "sonari-recent-searches";
@@ -59,41 +62,42 @@ function loadRecentSearches() {
 
 function buildMixedResults(songs, artists) {
   const results = [];
+
+  // A clear best-match artist goes first, like a top hit.
+  const [topArtist, ...otherArtists] = artists;
+  const leadWithArtist = Boolean(topArtist?.isStrongMatch);
+
+  if (leadWithArtist) {
+    results.push({ type: "artist", data: topArtist });
+  }
+
+  const remainingArtists = leadWithArtist ? otherArtists : artists;
   let artistIndex = 0;
 
   songs.forEach((song, index) => {
-    results.push({
-      type: "song",
-      data: song,
-    });
+    results.push({ type: "song", data: song });
 
+    // Other artists appear after every 4th song.
     if (
-      (index + 1) % 2 === 0 &&
-      artists[artistIndex]
+      (index + 1) % 4 === 0 &&
+      remainingArtists[artistIndex]
     ) {
       results.push({
         type: "artist",
-        data: artists[artistIndex],
+        data: remainingArtists[artistIndex],
       });
 
       artistIndex += 1;
     }
   });
 
-  while (artistIndex < artists.length) {
+  while (artistIndex < remainingArtists.length) {
     results.push({
       type: "artist",
-      data: artists[artistIndex],
+      data: remainingArtists[artistIndex],
     });
 
     artistIndex += 1;
-  }
-
-  if (songs.length === 0) {
-    return artists.map((artist) => ({
-      type: "artist",
-      data: artist,
-    }));
   }
 
   return results;
@@ -117,16 +121,23 @@ function SearchPage() {
   const navigate = useNavigate();
 
   const [query, setQuery] = useState("");
-  const [searchMode, setSearchMode] = useState("songs");
-
   const [recentSearches, setRecentSearches] = useState(
     loadRecentSearches
   );
 
   const [searchResults, setSearchResults] = useState([]);
   const [songResults, setSongResults] = useState([]);
-  const [artistResults, setArtistResults] = useState([]);
   const [isLoading, setIsLoading] = useState(false);
+
+  // Download the popularity data early so the first search is smart.
+  useEffect(() => {
+    warmUpSearch();
+  }, []);
+
+  const correction = useMemo(
+    () => getQueryCorrection(query),
+    [query]
+  );
 
   const searchTerm = query
     .toLowerCase()
@@ -141,10 +152,9 @@ function SearchPage() {
   useEffect(() => {
     const term = query.trim();
 
-    if (term.length < 2) {
+    if (term.length < 1) {
       setSearchResults([]);
       setSongResults([]);
-      setArtistResults([]);
       setIsLoading(false);
       return;
     }
@@ -154,7 +164,6 @@ function SearchPage() {
     setIsLoading(true);
     setSearchResults([]);
     setSongResults([]);
-    setArtistResults([]);
 
     const timer = setTimeout(async () => {
       try {
@@ -169,36 +178,12 @@ function SearchPage() {
 
         if (controller.signal.aborted) return;
 
-        // Use song artwork to enrich matching artist results
-        // whenever iTunes doesn't provide artist artwork.
-        const artworkByArtist = new Map();
-
-        songs.forEach((song) => {
-          if (song.artistId && song.image) {
-            if (!artworkByArtist.has(song.artistId)) {
-              artworkByArtist.set(
-                song.artistId,
-                song.image
-              );
-            }
-          }
-        });
-
-        const enrichedArtists = artists.map((artist) => ({
-          ...artist,
-          image:
-            artist.image ||
-            artworkByArtist.get(artist.id) ||
-            "",
-        }));
-
-        const artistSuggestions = enrichedArtists.slice(
+        const artistSuggestions = artists.slice(
           0,
           MAX_ARTIST_SUGGESTIONS
         );
 
         setSongResults(songs);
-        setArtistResults(enrichedArtists);
 
         setSearchResults(
           buildMixedResults(songs, artistSuggestions)
@@ -213,7 +198,6 @@ function SearchPage() {
         if (!controller.signal.aborted) {
           setSearchResults([]);
           setSongResults([]);
-          setArtistResults([]);
           setIsLoading(false);
         }
       }
@@ -300,16 +284,8 @@ function SearchPage() {
       selectedSong.artist
     );
 
-    play(selectedSong, songResults);
+        play(selectedSong);
   }
-
-  const visibleResults =
-    searchMode === "artists"
-      ? artistResults.map((artist) => ({
-          type: "artist",
-          data: artist,
-        }))
-      : searchResults;
 
   return (
     <main className="search-page">
@@ -329,12 +305,8 @@ function SearchPage() {
             enterKeyHint="search"
             autoComplete="off"
             spellCheck="false"
-            aria-label="Search songs and artists"
-            placeholder={
-              searchMode === "artists"
-                ? "Search for an artist..."
-                : "What do you want to listen to?"
-            }
+            aria-label="Search songs, artists and albums"
+            placeholder="Search songs, artists, albums..."
             value={query}
             onChange={(event) =>
               setQuery(event.target.value)
@@ -352,90 +324,25 @@ function SearchPage() {
             </button>
           )}
         </form>
-
-        <div
-          className="search-mode-switch"
-          role="tablist"
-          aria-label="Search category"
-          style={{
-            display: "flex",
-            gap: "8px",
-            marginTop: "14px",
-          }}
-        >
-          <button
-            type="button"
-            role="tab"
-            aria-selected={searchMode === "songs"}
-            onClick={() => setSearchMode("songs")}
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: "7px",
-              padding: "9px 15px",
-              borderRadius: "20px",
-              border: "1px solid var(--border)",
-              background:
-                searchMode === "songs"
-                  ? "var(--accent, #7f109b)"
-                  : "var(--surface)",
-              color: "var(--text)",
-              font: "inherit",
-              fontSize: "12px",
-              cursor: "pointer",
-            }}
-          >
-            <Music2 size={15} />
-            Songs
-          </button>
-
-          <button
-            type="button"
-            role="tab"
-            aria-selected={searchMode === "artists"}
-            onClick={() => setSearchMode("artists")}
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: "7px",
-              padding: "9px 15px",
-              borderRadius: "20px",
-              border: "1px solid var(--border)",
-              background:
-                searchMode === "artists"
-                  ? "var(--accent, #7f109b)"
-                  : "var(--surface)",
-              color: "var(--text)",
-              font: "inherit",
-              fontSize: "12px",
-              cursor: "pointer",
-            }}
-          >
-            <Users size={15} />
-            Artists
-          </button>
-        </div>
       </div>
 
       {searchTerm && (
         <section className="search-results">
           <div className="section-result">
-            <h2>
-              {searchMode === "artists"
-                ? "Artists"
-                : "Results"}
-
-              {isLoading && (
-                <span className="search-loading">
-                  {" "} (Searching...)
-                </span>
-              )}
-            </h2>
+            <h2>Search Results</h2>
           </div>
 
-          {visibleResults.length > 0 && (
+          {correction && !isLoading && (
+            <p className="search-correction">
+              Showing results for <strong>{correction}</strong>
+            </p>
+          )}
+
+          {isLoading ? (
+            <SearchSkeleton />
+          ) : searchResults.length > 0 ? (
             <div className="search-results-list">
-              {visibleResults.map((result) => (
+              {searchResults.map((result) => (
                 <SearchResultCard
                   key={`${result.type}-${result.data.id}`}
                   type={result.type}
@@ -449,28 +356,18 @@ function SearchPage() {
                       ? result.data
                       : null
                   }
-                  onClick={() =>
-                    handleResultClick(result)
-                  }
+                  onClick={() => handleResultClick(result)}
                 />
               ))}
             </div>
-          )}
-
-          {!isLoading && visibleResults.length === 0 && (
+          ) : (
             <div role="status">
               <p className="search-empty">
-                No{" "}
-                {searchMode === "artists"
-                  ? "artists"
-                  : "results"}{" "}
-                found for "{query.trim()}"
+                No close matches found for "{query.trim()}"
               </p>
 
               <p className="search-empty-hint">
-                {searchMode === "artists"
-                  ? "Try another spelling or search using more of the artist's name."
-                  : "Check the spelling, or try another song or genre."}
+                Try a different spelling, a song title, or an artist name.
               </p>
             </div>
           )}
@@ -593,10 +490,7 @@ function SearchPage() {
                 key={genre}
                 type="button"
                 className="browse-card"
-                onClick={() => {
-                  setSearchMode("songs");
-                  setQuery(genre);
-                }}
+                onClick={() => setQuery(genre)}
               >
                 {genre}
               </button>

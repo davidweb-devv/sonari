@@ -2,7 +2,7 @@ import { useEffect, useRef } from "react";
 
 let ytApiPromise = null;
 
-function loadYouTubeIframeAPI() {
+export function loadYouTubeIframeAPI() {
   if (window.YT && typeof window.YT.Player === "function") {
     return Promise.resolve(window.YT);
   }
@@ -70,6 +70,7 @@ export default function YouTubePlayerBridge({
     onError,
   };
 
+  // Create the player once
   useEffect(() => {
     let cancelled = false;
 
@@ -77,8 +78,8 @@ export default function YouTubePlayerBridge({
       if (cancelled || !containerRef.current || playerRef.current) return;
 
       playerRef.current = new YT.Player(containerRef.current, {
-        height: "1",
-        width: "1",
+        height: "200",
+        width: "200",
         videoId: latestPropsRef.current.videoId || "",
         playerVars: {
           autoplay: latestPropsRef.current.isPlaying ? 1 : 0,
@@ -142,7 +143,17 @@ export default function YouTubePlayerBridge({
   // Load or cue new video when videoId changes
   useEffect(() => {
     const player = playerRef.current;
-    if (!player || !isPlayerReadyRef.current || !videoId) return;
+    if (!player || !isPlayerReadyRef.current) return;
+
+    // Song changed and the new one isn't resolved yet: stop the old audio
+    if (!videoId) {
+      try {
+        player.stopVideo();
+      } catch {
+        // ignore
+      }
+      return;
+    }
 
     if (isPlaying) {
       player.loadVideoById(videoId);
@@ -150,6 +161,34 @@ export default function YouTubePlayerBridge({
       player.cueVideoById(videoId);
     }
   }, [videoId]);
+
+  // Phones block play() that isn't triggered by a tap. If the song is loaded
+  // but not playing, the next tap anywhere gives the browser the permission it wants.
+  useEffect(() => {
+    function nudge() {
+      const player = playerRef.current;
+      const p = latestPropsRef.current;
+      if (!player || !isPlayerReadyRef.current || !p.videoId || !p.isPlaying) {
+        return;
+      }
+
+      try {
+        const state = player.getPlayerState?.();
+        // 1 = playing, 3 = buffering
+        if (state !== 1 && state !== 3) player.playVideo();
+      } catch {
+        // ignore
+      }
+    }
+
+    window.addEventListener("touchend", nudge, true);
+    window.addEventListener("click", nudge, true);
+
+    return () => {
+      window.removeEventListener("touchend", nudge, true);
+      window.removeEventListener("click", nudge, true);
+    };
+  }, []);
 
   // Sync play / pause state
   useEffect(() => {
@@ -225,13 +264,11 @@ export default function YouTubePlayerBridge({
       aria-hidden="true"
       style={{
         position: "fixed",
-        width: "1px",
-        height: "1px",
-        opacity: 0,
+        left: "-9999px",
+        top: 0,
+        width: "200px",
+        height: "200px",
         pointerEvents: "none",
-        overflow: "hidden",
-        bottom: 0,
-        right: 0,
       }}
     >
       <div ref={containerRef} />

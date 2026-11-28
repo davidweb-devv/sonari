@@ -1,11 +1,11 @@
 
 import { useMemo } from "react";
 import {
-  Search,
-  Heart,
-  Library,
   Clock3,
   ListMusic,
+  ArrowUpRight,
+  Sparkles,
+  Headphones,
 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 
@@ -32,6 +32,7 @@ function Home() {
 
   const likedSongs = useLibrary((state) => state.likedSongs);
   const playlists = useLibrary((state) => state.playlists);
+
   const setSelectedCollectionId = useLibrary(
     (state) => state.setSelectedCollectionId
   );
@@ -106,102 +107,92 @@ function Home() {
   };
 
   const openSearch = () => navigate("/search");
-
   const openListeningHistory = () => navigate("/you");
 
-  const tiles = [
-    {
-      id: "recent",
-      title: "Recently Played",
-      description: `${recentSongs.length} tracks in your history`,
-      icon: Clock3,
-      image: recentSongs[0]?.image,
-      action: openListeningHistory,
-      visible: recentSongs.length > 0,
-    },
+  const quickLinks = [
     {
       id: "liked",
       title: "Liked Songs",
       description: `${likedSongs.length} saved tracks`,
-      icon: Heart,
+      
       action: () => openCollection("liked"),
-      visible: true,
     },
     {
       id: "library",
       title: "Your Library",
       description: "Your saved music and collections",
-      icon: Library,
+      
       action: openLibrary,
-      visible: true,
     },
     {
       id: "discover",
-      title: "Discover Music",
-      description: "Find your next favourite",
-      icon: Search,
+      title: "Explore Music",
+      description: "Find something new to enjoy",
+      
       action: openSearch,
-      visible: true,
     },
   ];
 
   return (
     <main className="home">
+      {/* Welcome */}
       <section className="home-intro">
-        <p className="home-eyebrow">{greeting},</p>
-        <h1>{userName}</h1>
-        <p className="home-subtitle">{tagline}</p>
+        <div className="home-welcome-copy">
+          <p className="home-eyebrow">{greeting},</p>
+          <h1>{userName}</h1>
+          <p className="home-subtitle">{tagline}</p>
+        </div>
+
+        <div className="home-welcome-mark" aria-hidden="true">
+          <Headphones size={30} />
+        </div>
       </section>
 
+      {/* Quick access */}
       <section className="home-collections">
         <div className="section-header">
           <div>
             <h2>Your Space</h2>
             <p className="section-subtitle">
-              Your music, all in one place
+              Pick up where you left off
             </p>
           </div>
         </div>
 
         <div className="home-tile-grid">
-          {tiles
-            .filter((tile) => tile.visible)
-            .map((tile) => {
-              const Icon = tile.icon;
+          {quickLinks.map((item) => {
+            const Icon = item.icon;
 
-              return (
-                <button
-                  key={tile.id}
-                  type="button"
-                  className="home-tile"
-                  onClick={tile.action}
-                  style={{
-                    backgroundImage: tile.image
-                      ? `linear-gradient(0deg, rgba(15,15,18,0.96), rgba(15,15,18,0.15)), url("${tile.image}")`
-                      : "linear-gradient(145deg, var(--surface), rgba(127,16,155,0.2))",
-                  }}
-                >
-                  <span className="home-tile-icon">
-                    <Icon size={19} />
-                  </span>
+            return (
+              <button
+                key={item.id}
+                type="button"
+                className={`home-tile home-quick-tile home-${item.id}-tile`}
+                onClick={item.action}
+              >
+                <span className="home-tile-icon">
+                
+                </span>
 
-                  <span className="home-tile-content">
-                    <strong>{tile.title}</strong>
-                    <span>{tile.description}</span>
-                  </span>
-                </button>
-              );
-            })}
+                <span className="home-tile-content">
+                  <strong>{item.title}</strong>
+                  <span>{item.description}</span>
+                </span>
+
+              </button>
+            );
+          })}
         </div>
       </section>
 
+      {/* Listening history */}
       {recentSongs.length > 0 && (
         <section className="home-recent">
           <div className="section-header">
             <div>
               <h2>Recently Played</h2>
               <p className="section-subtitle">
-                Pick up where you left off
+                Your music, right where you left it
               </p>
             </div>
 
@@ -210,7 +201,7 @@ function Home() {
               className="home-section-link"
               onClick={openListeningHistory}
             >
-              See all
+              See all <ArrowUpRight size={15} />
             </button>
           </div>
 
@@ -226,13 +217,40 @@ function Home() {
         </section>
       )}
 
+      {/* Discovery */}
+      <section className="home-discover">
+        <div className="home-discover-content">
+          <span className="home-discover-icon">
+            <Sparkles size={19} />
+          </span>
+
+          <p className="home-eyebrow">A little discovery</p>
+
+          <h2>Find your sound.</h2>
+
+          <p>
+            In the mood for something familiar, or ready to hear
+            something different? There's always more to explore.
+          </p>
+
+          <button
+            type="button"
+            className="home-discover-button"
+            onClick={openSearch}
+          >
+            Explore music
+          </button>
+        </div>
+      </section>
+
+      {/* Playlists */}
       {playlists.length > 0 && (
         <section className="home-playlists">
           <div className="section-header">
             <div>
               <h2>Your Playlists</h2>
               <p className="section-subtitle">
-                Collections you've created
+                Collections you've put together
               </p>
             </div>
 
@@ -241,14 +259,15 @@ function Home() {
               className="home-section-link"
               onClick={openLibrary}
             >
-              See all
+              See all <ArrowUpRight size={15} />
             </button>
           </div>
 
           <div className="home-tile-grid">
             {playlists.map((playlist) => {
               const cover =
-                playlist.coverImage || playlist.songs?.[0]?.image;
+                playlist.coverImage ||
+                playlist.songs?.[0]?.image;
 
               return (
                 <button

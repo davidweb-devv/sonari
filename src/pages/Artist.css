@@ -960,3 +960,13 @@
     transform: scale(1.01);
   }
 }
+
+.artist-album-card {
+  cursor: pointer;
+}
+
+button.artist-album-link {
+  border: 0;
+  font: inherit;
+  cursor: pointer;
+}

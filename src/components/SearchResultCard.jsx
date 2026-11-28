@@ -1,7 +1,7 @@
-
 import { Music2, UserRound, ArrowUpRight } from "lucide-react";
 import SongActionMenu from "./SongActionMenu";
 import ActiveTrackIndicator from "./ActiveTrackIndicator";
+import { useArtistPhoto } from "../hooks/useArtistPhoto";
 import { usePlayer } from "../store/playerStore";
 import { isSameTrack } from "../utils/trackUtils";
 
@@ -17,6 +17,7 @@ function SearchResultCard({
 
   const isArtist = type === "artist" && artist;
   const item = isArtist ? artist : song;
+  const artistPhoto = useArtistPhoto(isArtist ? artist.name : "");
 
   if (!item) return null;
 
@@ -25,7 +26,7 @@ function SearchResultCard({
     ? artist.genre || "Artist"
     : song.artist;
 
-  const image = item.image || "";
+  const image = isArtist ? artistPhoto : item.image || "";
   const isCurrentTrack = !isArtist && isSameTrack(song, currentSong);
 
   function handleKeyDown(event) {

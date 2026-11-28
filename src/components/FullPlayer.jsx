@@ -337,7 +337,7 @@ function FullPlayer() {
 
       if (event.code === "Space" && event.target.tagName !== "BUTTON") {
         event.preventDefault();
-        player.toggle();
+        player.togglePlay();
       }
 
       if (event.key === "ArrowRight") {
