@@ -1,11 +1,15 @@
-
 import { useMemo } from "react";
 import {
-  Clock3,
-  ListMusic,
+  ArrowRight,
   ArrowUpRight,
-  Sparkles,
+  Disc3,
   Headphones,
+  Heart,
+  ListMusic,
+  Music2,
+  Plus,
+  Sparkles,
+  Users,
 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 
@@ -25,13 +29,17 @@ const TAGLINES = [
 function Home() {
   const navigate = useNavigate();
 
-  const listeningEvents =
-    usePlayer((state) => state.listeningEvents) || [];
-
+  const listeningEvents = usePlayer(
+    (state) => state.listeningEvents || []
+  );
   const play = usePlayer((state) => state.play);
 
   const likedSongs = useLibrary((state) => state.likedSongs);
   const playlists = useLibrary((state) => state.playlists);
+  const savedAlbums = useLibrary((state) => state.savedAlbums);
+  const followedArtists = useLibrary(
+    (state) => state.followedArtists
+  );
 
   const setSelectedCollectionId = useLibrary(
     (state) => state.setSelectedCollectionId
@@ -55,7 +63,6 @@ function Home() {
 
     if (hour < 12) return "Good morning";
     if (hour < 18) return "Good afternoon";
-
     return "Good evening";
   }, []);
 
@@ -65,7 +72,7 @@ function Home() {
   );
 
   const recentSongs = useMemo(() => {
-    const sortedEvents = [...listeningEvents]
+    const sorted = [...listeningEvents]
       .filter((event) => event?.songId)
       .sort(
         (a, b) =>
@@ -73,69 +80,74 @@ function Home() {
           new Date(a.playedAt || 0)
       );
 
-    const seenSongs = new Set();
-    const uniqueSongs = [];
+    const seen = new Set();
 
-    sortedEvents.forEach((event) => {
-      const songId = String(event.songId);
-
-      if (seenSongs.has(songId)) return;
-
-      seenSongs.add(songId);
-
-      uniqueSongs.push({
+    return sorted
+      .filter((event) => {
+        const id = String(event.songId);
+        if (seen.has(id)) return false;
+        seen.add(id);
+        return true;
+      })
+      .map((event) => ({
         ...event,
         id: event.songId,
         title: event.title || "Unknown Title",
         artist: event.artist || "Unknown Artist",
         image: event.image || event.cover_url || "",
         previewUrl: event.previewUrl || null,
-      });
-    });
-
-    return uniqueSongs.slice(0, 6);
+      }))
+      .slice(0, 6);
   }, [listeningEvents]);
 
-  const openLibrary = () => {
+  function openLibrary() {
     setSelectedCollectionId(null);
     navigate("/library");
-  };
+  }
 
-  const openCollection = (collectionId) => {
-    setSelectedCollectionId(collectionId);
+  function openCollection(id) {
+    setSelectedCollectionId(id);
     navigate("/library");
-  };
+  }
 
-  const openSearch = () => navigate("/search");
-  const openListeningHistory = () => navigate("/you");
+  function openArtist(artist) {
+    if (!artist?.id) return;
+
+    navigate(`/artist/${encodeURIComponent(artist.id)}`);
+  }
+
+  function openAlbum(album) {
+    if (!album?.id) return;
+
+    navigate(`/album/${encodeURIComponent(album.id)}`);
+  }
 
   const quickLinks = [
     {
       id: "liked",
       title: "Liked Songs",
       description: `${likedSongs.length} saved tracks`,
-      
+      icon: Heart,
       action: () => openCollection("liked"),
     },
     {
       id: "library",
       title: "Your Library",
-      description: "Your saved music and collections",
-      
+      description: "Everything you've collected",
+      icon: Headphones,
       action: openLibrary,
     },
     {
       id: "discover",
       title: "Explore Music",
-      description: "Find something new to enjoy",
-      
-      action: openSearch,
+      description: "Find your next favourite",
+      icon: Sparkles,
+      action: () => navigate("/search"),
     },
   ];
 
   return (
-    <main className="home">
-      {/* Welcome */}
+    <main className="home home-refined">
       <section className="home-intro">
         <div className="home-welcome-copy">
           <p className="home-eyebrow">{greeting},</p>
@@ -148,7 +160,6 @@ function Home() {
         </div>
       </section>
 
-      {/* Quick access */}
       <section className="home-collections">
         <div className="section-header">
           <div>
@@ -171,7 +182,7 @@ function Home() {
                 onClick={item.action}
               >
                 <span className="home-tile-icon">
-                
+                  <Icon size={19} />
                 </span>
 
                 <span className="home-tile-content">
@@ -179,13 +190,16 @@ function Home() {
                   <span>{item.description}</span>
                 </span>
 
+                <ArrowUpRight
+                  className="home-tile-arrow"
+                  size={16}
+                />
               </button>
             );
           })}
         </div>
       </section>
 
-      {/* Listening history */}
       {recentSongs.length > 0 && (
         <section className="home-recent">
           <div className="section-header">
@@ -199,7 +213,7 @@ function Home() {
             <button
               type="button"
               className="home-section-link"
-              onClick={openListeningHistory}
+              onClick={() => navigate("/you")}
             >
               See all <ArrowUpRight size={15} />
             </button>
@@ -217,7 +231,6 @@ function Home() {
         </section>
       )}
 
-      {/* Discovery */}
       <section className="home-discover">
         <div className="home-discover-content">
           <span className="home-discover-icon">
@@ -225,7 +238,6 @@ function Home() {
           </span>
 
           <p className="home-eyebrow">A little discovery</p>
-
           <h2>Find your sound.</h2>
 
           <p>
@@ -236,14 +248,13 @@ function Home() {
           <button
             type="button"
             className="home-discover-button"
-            onClick={openSearch}
+            onClick={() => navigate("/search")}
           >
-            Explore music
+            Explore music <ArrowRight size={17} />
           </button>
         </div>
       </section>
 
-      {/* Playlists */}
       {playlists.length > 0 && (
         <section className="home-playlists">
           <div className="section-header">
@@ -263,40 +274,134 @@ function Home() {
             </button>
           </div>
 
-          <div className="home-tile-grid">
-            {playlists.map((playlist) => {
+          <div className="home-media-grid">
+            {playlists.slice(0, 6).map((playlist) => {
               const cover =
-                playlist.coverImage ||
-                playlist.songs?.[0]?.image;
+                playlist.coverImage || playlist.songs?.[0]?.image;
 
               return (
                 <button
                   key={playlist.id}
                   type="button"
-                  className="home-tile playlist-tile"
+                  className="home-media-card"
                   onClick={() => openCollection(playlist.id)}
-                  style={{
-                    backgroundImage: cover
-                      ? `linear-gradient(0deg, rgba(15,15,18,0.96), rgba(15,15,18,0.2)), url("${cover}")`
-                      : "linear-gradient(145deg, var(--surface), rgba(127,16,155,0.22))",
-                  }}
                 >
-                  <span className="home-tile-icon">
-                    <ListMusic size={19} />
+                  <span className="home-media-art">
+                    {cover ? (
+                      <img src={cover} alt="" />
+                    ) : (
+                      <ListMusic size={30} />
+                    )}
                   </span>
 
-                  <span className="home-tile-content">
-                    <strong>{playlist.name}</strong>
-                    <span>
-                      {playlist.songs?.length ?? 0} tracks
-                    </span>
-                  </span>
+                  <strong>{playlist.name}</strong>
+                  <small>
+                    {playlist.songs?.length || 0} tracks
+                  </small>
                 </button>
               );
             })}
           </div>
         </section>
       )}
+
+      {savedAlbums.length > 0 && (
+        <section className="home-albums">
+          <div className="section-header">
+            <div>
+              <h2>Saved Albums</h2>
+              <p className="section-subtitle">
+                Releases you've added to your library
+              </p>
+            </div>
+
+            <button
+              type="button"
+              className="home-section-link"
+              onClick={openLibrary}
+            >
+              See all <ArrowUpRight size={15} />
+            </button>
+          </div>
+
+          <div className="home-media-grid">
+            {savedAlbums.slice(0, 6).map((album) => (
+              <button
+                key={album.id}
+                type="button"
+                className="home-media-card"
+                onClick={() => openAlbum(album)}
+              >
+                <span className="home-media-art">
+                  {album.image ? (
+                    <img src={album.image} alt="" />
+                  ) : (
+                    <Disc3 size={30} />
+                  )}
+                </span>
+
+                <strong>{album.title}</strong>
+                <small>{album.artist}</small>
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {followedArtists.length > 0 && (
+        <section className="home-artists">
+          <div className="section-header">
+            <div>
+              <h2>Artists You Follow</h2>
+              <p className="section-subtitle">
+                Keep up with the artists you enjoy
+              </p>
+            </div>
+
+            <button
+              type="button"
+              className="home-section-link"
+              onClick={openLibrary}
+            >
+              See all <ArrowUpRight size={15} />
+            </button>
+          </div>
+
+          <div className="home-artist-grid">
+            {followedArtists.slice(0, 6).map((artist) => (
+              <button
+                key={artist.id}
+                type="button"
+                className="home-artist-card"
+                onClick={() => openArtist(artist)}
+              >
+                <span className="home-artist-art">
+                  {artist.image ? (
+                    <img src={artist.image} alt="" />
+                  ) : (
+                    <Users size={28} />
+                  )}
+                </span>
+
+                <strong>{artist.name}</strong>
+                <small>Artist</small>
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
+
+      <button
+        type="button"
+        className="home-library-footer"
+        onClick={openLibrary}
+      >
+        <span>
+          <Music2 size={19} />
+          Your music, all in one place
+        </span>
+        <ArrowRight size={18} />
+      </button>
     </main>
   );
 }

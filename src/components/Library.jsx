@@ -1,20 +1,23 @@
-
-import { useState, useRef, useEffect } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
+  ArrowUpRight,
+  Check,
   ChevronLeft,
   ChevronRight,
+  Disc3,
   Heart,
   ListMusic,
+  Music2,
   Play,
   Plus,
+  Search,
   Shuffle,
   Trash2,
-  X,
-  Image as ImageIcon,
-  Check,
-  Search,
   Upload,
+  Users,
+  X,
 } from "lucide-react";
+import { useNavigate } from "react-router-dom";
 
 import SearchResultCard from "./SearchResultCard";
 import { useLibrary } from "../store/libraryStore";
@@ -25,11 +28,18 @@ import { shuffled } from "../utils/shuffle";
 const LIKED_ID = "liked";
 
 function Library() {
+  const navigate = useNavigate();
+  const fileInputRef = useRef(null);
+
   const likedSongs = useLibrary((s) => s.likedSongs);
   const playlists = useLibrary((s) => s.playlists);
+  const savedAlbums = useLibrary((s) => s.savedAlbums);
+  const followedArtists = useLibrary((s) => s.followedArtists);
+
   const createPlaylist = useLibrary((s) => s.createPlaylist);
   const deletePlaylist = useLibrary((s) => s.deletePlaylist);
   const toggleInPlaylist = useLibrary((s) => s.toggleInPlaylist);
+  const removeSavedAlbum = useLibrary((s) => s.removeSavedAlbum);
 
   const selectedCollectionId = useLibrary(
     (s) => s.selectedCollectionId
@@ -40,28 +50,28 @@ function Library() {
 
   const play = usePlayer((s) => s.play);
 
+  const [activeTab, setActiveTab] = useState("all");
+  const [query, setQuery] = useState("");
+  const [sortBy, setSortBy] = useState("recent");
+
   const [openId, setOpenId] = useState(null);
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [playlistTitle, setPlaylistTitle] = useState("");
 
   const [showAddSongsModal, setShowAddSongsModal] = useState(false);
-  const [showArtModal, setShowArtModal] = useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+  const [showArtModal, setShowArtModal] = useState(false);
 
   const [songSearchQuery, setSongSearchQuery] = useState("");
   const [searchResults, setSearchResults] = useState([]);
   const [searchLoading, setSearchLoading] = useState(false);
 
-  const [aiPrompt, setAiPrompt] = useState("");
-  const [aiGenerating, setAiGenerating] = useState(false);
-
-  const fileInputRef = useRef(null);
+  const [sortMenuOpen, setSortMenuOpen] = useState(false);
 
   const isLiked = openId === LIKED_ID;
   const playlist = playlists.find((item) => item.id === openId);
   const songs = isLiked ? likedSongs : playlist?.songs ?? [];
 
-  // Open a collection requested by another page.
   useEffect(() => {
     if (!selectedCollectionId) return;
 
@@ -69,11 +79,10 @@ function Library() {
     clearSelectedCollection();
   }, [selectedCollectionId, clearSelectedCollection]);
 
-  // Search the real music catalogue.
   useEffect(() => {
-    const query = songSearchQuery.trim();
+    const search = songSearchQuery.trim();
 
-    if (!showAddSongsModal || query.length < 2) {
+    if (!showAddSongsModal || search.length < 2) {
       setSearchResults([]);
       setSearchLoading(false);
       return;
@@ -85,12 +94,12 @@ function Library() {
       setSearchLoading(true);
 
       try {
-        const results = await searchSonariTracks(query, {
+        const results = await searchSonariTracks(search, {
           signal: controller.signal,
         });
 
         if (!controller.signal.aborted) {
-          setSearchResults(results);
+          setSearchResults(results || []);
         }
       } catch (error) {
         if (error.name !== "AbortError") {
@@ -110,28 +119,140 @@ function Library() {
     };
   }, [songSearchQuery, showAddSongsModal]);
 
-  function handleCreateSubmit(e) {
-    e.preventDefault();
+  const allItems = useMemo(() => {
+    const items = [
+      {
+        id: LIKED_ID,
+        type: "liked",
+        title: "Liked Songs",
+        subtitle: `${likedSongs.length} songs`,
+        image: null,
+        date: null,
+      },
+      ...playlists.map((item) => ({
+        id: item.id,
+        type: "playlist",
+        title: item.name,
+        subtitle: `${item.songs?.length || 0} songs`,
+        image: item.coverImage || item.songs?.[0]?.image || null,
+        date: item.createdAt || null,
+      })),
+      ...savedAlbums.map((item) => ({
+        id: item.id,
+        type: "album",
+        title: item.title,
+        subtitle: item.artist,
+        image: item.image,
+        date: item.savedAt || null,
+        original: item,
+      })),
+      ...followedArtists.map((item) => ({
+        id: item.id,
+        type: "artist",
+        title: item.name,
+        subtitle: "Artist",
+        image: item.image,
+        date: item.followedAt || null,
+        original: item,
+      })),
+    ];
+
+    const filtered = items.filter((item) => {
+      const matchesTab =
+        activeTab === "all" ||
+        (activeTab === "playlists" &&
+          ["playlist", "liked"].includes(item.type)) ||
+        item.type === activeTab.slice(0, -1);
+
+      const searchText =
+        `${item.title} ${item.subtitle}`.toLowerCase();
+
+      return (
+        matchesTab &&
+        searchText.includes(query.trim().toLowerCase())
+      );
+    });
+
+    if (sortBy === "alphabetical") {
+      filtered.sort((a, b) =>
+        a.title.localeCompare(b.title)
+      );
+    }
+
+    if (sortBy === "recent") {
+      filtered.sort((a, b) => {
+        const dateA = a.date ? new Date(a.date).getTime() : 0;
+        const dateB = b.date ? new Date(b.date).getTime() : 0;
+        return dateB - dateA;
+      });
+    }
+
+    return filtered;
+  }, [
+    likedSongs,
+    playlists,
+    savedAlbums,
+    followedArtists,
+    activeTab,
+    query,
+    sortBy,
+  ]);
+
+  function openCollection(id) {
+    setOpenId(id);
+  }
+
+  function goBackToLibrary() {
+    setOpenId(null);
+    setShowDeleteConfirm(false);
+    setShowAddSongsModal(false);
+    setShowArtModal(false);
+  }
+
+  function openAlbum(album) {
+    navigate(`/album/${encodeURIComponent(album.id)}`);
+  }
+
+  function openArtist(artist) {
+    navigate(`/artist/${encodeURIComponent(artist.id)}`);
+  }
+
+  function handleItemClick(item) {
+    if (item.type === "album") {
+      openAlbum(item.original);
+      return;
+    }
+
+    if (item.type === "artist") {
+      openArtist(item.original);
+      return;
+    }
+
+    openCollection(item.id);
+  }
+
+  function handleCreateSubmit(event) {
+    event.preventDefault();
 
     if (!playlistTitle.trim()) return;
 
-    const newId = createPlaylist(playlistTitle.trim());
+    const id = createPlaylist(playlistTitle.trim());
 
     setPlaylistTitle("");
     setShowCreateModal(false);
 
-    if (newId) setOpenId(newId);
+    if (id) setOpenId(id);
   }
 
   function playAll() {
-    if (songs.length === 0) return;
+    if (!songs.length) return;
 
     usePlayer.setState({ shuffle: false });
     play(songs[0], songs);
   }
 
   function shuffleAll() {
-    if (songs.length === 0) return;
+    if (!songs.length) return;
 
     const order = shuffled(songs);
 
@@ -143,14 +264,18 @@ function Library() {
     if (!playlist) return;
 
     deletePlaylist(playlist.id);
-    setShowDeleteConfirm(false);
-    setOpenId(null);
+    goBackToLibrary();
   }
 
-  function handleFileUpload(e) {
-    const file = e.target.files?.[0];
+  function handleFileUpload(event) {
+    const file = event.target.files?.[0];
 
     if (!file || !playlist) return;
+
+    if (!file.type.startsWith("image/")) {
+      event.target.value = "";
+      return;
+    }
 
     const reader = new FileReader();
 
@@ -167,136 +292,104 @@ function Library() {
     };
 
     reader.readAsDataURL(file);
-    e.target.value = "";
+    event.target.value = "";
   }
 
-  function handleGenerateAiArt(e) {
-    e.preventDefault();
-
-    if (!aiPrompt.trim() || !playlist) return;
-
-    setAiGenerating(true);
-
-    // Temporary artwork selection until image generation is connected.
-    setTimeout(() => {
-      const sampleArtworks = [
-        "https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?w=500&auto=format&fit=crop",
-        "https://images.unsplash.com/photo-1579546929518-9e396f3cc809?w=500&auto=format&fit=crop",
-        "https://images.unsplash.com/photo-1550684848-fac1c5b4e853?w=500&auto=format&fit=crop",
-      ];
-
-      const selected =
-        sampleArtworks[
-          Math.floor(Math.random() * sampleArtworks.length)
-        ];
-
-      useLibrary.setState((state) => ({
-        playlists: state.playlists.map((item) =>
-          item.id === playlist.id
-            ? { ...item, coverImage: selected }
-            : item
-        ),
-      }));
-
-      setAiGenerating(false);
-      setShowArtModal(false);
-      setAiPrompt("");
-    }, 1200);
-  }
-
-  function openAddSongsModal() {
+  function openAddSongs() {
     setSongSearchQuery("");
     setSearchResults([]);
     setShowAddSongsModal(true);
   }
 
-  function openCollection(id) {
-    setOpenId(id);
-  }
+  const pageStyle = {
+    width: "100%",
+    minWidth: 0,
+  };
 
-  // Collection detail: Liked Songs or an individual playlist.
+  const modalBackdrop = {
+    position: "fixed",
+    inset: 0,
+    zIndex: 1000,
+    background: "rgba(0,0,0,.78)",
+    backdropFilter: "blur(12px)",
+    display: "grid",
+    placeItems: "center",
+    padding: 20,
+  };
+
+  const modalPanel = {
+    width: "100%",
+    maxWidth: 440,
+    maxHeight: "85vh",
+    overflowY: "auto",
+    background: "var(--surface)",
+    border: "1px solid var(--border)",
+    borderRadius: 18,
+    padding: 22,
+  };
+
+  // Playlist and liked-song detail.
   if (isLiked || playlist) {
     const coverImage = isLiked
       ? null
       : playlist.coverImage || songs[0]?.image || null;
 
     return (
-      <main className="collection-detail" style={{ position: "relative" }}>
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "space-between",
-            width: "100%",
-            marginBottom: 16,
-          }}
-        >
+      <main className="library library-refined" style={pageStyle}>
+        <div className="library-detail-top">
           <button
             type="button"
             className="back-link"
-            onClick={() => setOpenId(null)}
-            style={{ margin: 0 }}
+            onClick={goBackToLibrary}
           >
-            <ChevronLeft size={18} aria-hidden="true" />
-            Library
+            <ChevronLeft size={18} />
+            Your Library
           </button>
 
           {!isLiked && (
-            <button
-              type="button"
-              className="icon-btn"
-              onClick={() => setShowDeleteConfirm(true)}
-              aria-label="Delete playlist"
-              title="Delete playlist"
-              style={{ color: "var(--muted)" }}
-            >
-              <Trash2 size={20} />
-            </button>
+            <div className="library-detail-tools">
+              <button
+                type="button"
+                className="icon-btn"
+                onClick={() => setShowArtModal(true)}
+                aria-label="Change playlist artwork"
+                title="Change artwork"
+              >
+                <Upload size={18} />
+              </button>
+
+              <button
+                type="button"
+                className="icon-btn"
+                onClick={() => setShowDeleteConfirm(true)}
+                aria-label="Delete playlist"
+                title="Delete playlist"
+              >
+                <Trash2 size={18} />
+              </button>
+            </div>
           )}
         </div>
 
-        <header className="collection-head">
-          <div
+        <header className="collection-head library-detail-head">
+          <button
+            type="button"
             className="collection-art"
-            style={{
-              position: "relative",
-              overflow: "hidden",
-              cursor: isLiked ? "default" : "pointer",
-            }}
             onClick={() => {
               if (!isLiked) setShowArtModal(true);
             }}
-            title={!isLiked ? "Click to change artwork" : undefined}
+            aria-label={
+              isLiked ? "Liked songs artwork" : "Change playlist artwork"
+            }
           >
             {isLiked ? (
               <Heart size={48} fill="currentColor" />
             ) : coverImage ? (
-              <img
-                src={coverImage}
-                alt=""
-                style={{
-                  width: "100%",
-                  height: "100%",
-                  objectFit: "cover",
-                }}
-              />
+              <img src={coverImage} alt="" />
             ) : (
-              <div
-                style={{
-                  display: "flex",
-                  flexDirection: "column",
-                  alignItems: "center",
-                  gap: 6,
-                  color: "var(--muted)",
-                }}
-              >
-                <ImageIcon size={38} />
-                <span style={{ fontSize: 11, fontWeight: 600 }}>
-                  Add Art
-                </span>
-              </div>
+              <ListMusic size={42} />
             )}
-          </div>
+          </button>
 
           <div className="collection-info">
             <p className="collection-kind">
@@ -309,22 +402,14 @@ function Library() {
               {songs.length} {songs.length === 1 ? "song" : "songs"}
             </p>
 
-            <div
-              className="collection-actions"
-              style={{
-                display: "flex",
-                alignItems: "center",
-                gap: 16,
-                marginTop: 12,
-              }}
-            >
+            <div className="collection-actions">
               <button
                 type="button"
                 className="primary-btn"
                 onClick={playAll}
-                disabled={songs.length === 0}
+                disabled={!songs.length}
               >
-                <Play size={18} fill="currentColor" />
+                <Play size={17} fill="currentColor" />
                 Play
               </button>
 
@@ -332,9 +417,9 @@ function Library() {
                 type="button"
                 className="ghost-btn"
                 onClick={shuffleAll}
-                disabled={songs.length === 0}
+                disabled={!songs.length}
               >
-                <Shuffle size={18} />
+                <Shuffle size={17} />
                 Shuffle
               </button>
             </div>
@@ -342,310 +427,175 @@ function Library() {
         </header>
 
         {songs.length === 0 ? (
-          <div style={{ textAlign: "center", padding: "48px 0" }}>
-            <p className="search-empty-hint" style={{ marginBottom: 16 }}>
-              No songs in this playlist yet.
+          <div className="library-empty-state">
+            <Music2 size={34} />
+            <h3>{isLiked ? "No liked songs yet" : "Your playlist is empty"}</h3>
+            <p>
+              {isLiked
+                ? "Songs you like will appear here."
+                : "Start building this collection with music you enjoy."}
             </p>
 
             {!isLiked && (
               <button
                 type="button"
                 className="primary-btn"
-                onClick={openAddSongsModal}
-                style={{
-                  display: "inline-flex",
-                  margin: "0 auto",
-                }}
+                onClick={openAddSongs}
               >
-                <Plus size={18} />
-                Add your first song
+                <Plus size={17} />
+                Add songs
               </button>
             )}
           </div>
         ) : (
-          <div>
-            <div className="search-results-list">
-              {songs.map((song, index) => (
-                <SearchResultCard
-                  key={song.id ?? `${song.title}-${song.artist}-${index}`}
-                  song={song}
-                  playlistId={isLiked ? undefined : playlist?.id}
-                  onClick={() => play(song, songs)}
-                />
-              ))}
-            </div>
-
-            {!isLiked && (
-              <div style={{ marginTop: 24, textAlign: "center" }}>
-                <button
-                  type="button"
-                  className="ghost-btn"
-                  onClick={openAddSongsModal}
-                  style={{
-                    display: "inline-flex",
-                    margin: "0 auto",
-                  }}
-                >
-                  <Plus size={16} />
-                  Add more songs
-                </button>
-              </div>
-            )}
+          <div className="search-results-list">
+            {songs.map((song, index) => (
+              <SearchResultCard
+                key={song.id || `${song.title}-${index}`}
+                song={song}
+                playlistId={isLiked ? undefined : playlist?.id}
+                onClick={() => play(song, songs)}
+              />
+            ))}
           </div>
         )}
 
-        {/* Delete playlist confirmation */}
-        {showDeleteConfirm && playlist && (
-          <div
-            style={{
-              position: "fixed",
-              inset: 0,
-              zIndex: 999,
-              background: "rgba(0, 0, 0, 0.85)",
-              backdropFilter: "blur(12px)",
-              display: "flex",
-              flexDirection: "column",
-              justifyContent: "center",
-              alignItems: "center",
-              padding: 24,
-            }}
+        {!isLiked && songs.length > 0 && (
+          <button
+            type="button"
+            className="library-add-songs"
+            onClick={openAddSongs}
           >
-            <div
-              style={{
-                width: "100%",
-                maxWidth: 340,
-                background: "var(--surface)",
-                padding: 24,
-                borderRadius: 16,
-                border: "1px solid var(--border)",
-                textAlign: "center",
-              }}
-            >
-              <h3 style={{ fontSize: 20, fontWeight: 700, marginBottom: 8 }}>
-                Delete playlist?
-              </h3>
+            <Plus size={17} />
+            Add more songs
+          </button>
+        )}
 
-              <p
-                style={{
-                  fontSize: 14,
-                  color: "var(--muted)",
-                  marginBottom: 24,
-                  lineHeight: 1.4,
-                }}
-              >
-                Are you sure you want to delete{" "}
-                <strong>"{playlist.name}"</strong>? This action cannot be
-                undone.
+        {/* Delete playlist */}
+        {showDeleteConfirm && playlist && (
+          <div style={modalBackdrop}>
+            <div style={modalPanel}>
+              <h3>Delete playlist?</h3>
+              <p className="library-modal-copy">
+                Are you sure you want to delete "{playlist.name}"?
+                This cannot be undone.
               </p>
 
-              <div
-                style={{
-                  display: "flex",
-                  gap: 12,
-                  justifyContent: "center",
-                }}
-              >
+              <div className="library-modal-actions">
                 <button
                   type="button"
                   className="ghost-btn"
                   onClick={() => setShowDeleteConfirm(false)}
-                  style={{ flex: 1, justifyContent: "center" }}
                 >
                   Cancel
                 </button>
 
                 <button
                   type="button"
+                  className="library-danger-button"
                   onClick={confirmDelete}
-                  style={{
-                    flex: 1,
-                    padding: "10px 16px",
-                    borderRadius: 24,
-                    background: "#e53935",
-                    color: "#ffffff",
-                    border: "none",
-                    fontWeight: 700,
-                    cursor: "pointer",
-                  }}
                 >
-                  Delete
+                  Delete playlist
                 </button>
               </div>
             </div>
           </div>
         )}
 
-        {/* Add songs modal */}
+        {/* Add songs */}
         {showAddSongsModal && playlist && (
-          <div
-            style={{
-              position: "fixed",
-              inset: 0,
-              zIndex: 999,
-              background: "rgba(0, 0, 0, 0.85)",
-              backdropFilter: "blur(12px)",
-              display: "flex",
-              flexDirection: "column",
-              padding: 24,
-              maxWidth: 500,
-              margin: "auto",
-              borderRadius: 16,
-              border: "1px solid var(--border)",
-              maxHeight: "80vh",
-              overflowY: "auto",
-            }}
-          >
-            <div
-              style={{
-                display: "flex",
-                justifyContent: "space-between",
-                alignItems: "center",
-                marginBottom: 16,
-              }}
-            >
-              <h3>Add Songs to {playlist.name}</h3>
+          <div style={modalBackdrop}>
+            <div style={modalPanel}>
+              <div className="library-modal-heading">
+                <div>
+                  <h3>Add songs</h3>
+                  <p>Find music for {playlist.name}</p>
+                </div>
 
-              <button
-                type="button"
-                className="icon-btn"
-                onClick={() => setShowAddSongsModal(false)}
-                aria-label="Close"
-              >
-                <X size={20} />
-              </button>
-            </div>
-
-            <div style={{ position: "relative", marginBottom: 16 }}>
-              <Search
-                size={16}
-                style={{
-                  position: "absolute",
-                  left: 12,
-                  top: 14,
-                  color: "var(--muted)",
-                }}
-              />
-
-              <input
-                type="text"
-                placeholder="Search songs or artists..."
-                value={songSearchQuery}
-                onChange={(e) => setSongSearchQuery(e.target.value)}
-                autoFocus
-                style={{
-                  width: "100%",
-                  padding: "12px 12px 12px 38px",
-                  background: "var(--surface)",
-                  border: "1px solid var(--border)",
-                  borderRadius: 8,
-                  color: "#fff",
-                  outline: "none",
-                }}
-              />
-            </div>
-
-            {songSearchQuery.trim().length < 2 ? (
-              <p
-                className="search-empty-hint"
-                style={{ textAlign: "center", padding: 24 }}
-              >
-                Search for a song or artist to add music to your playlist.
-              </p>
-            ) : searchLoading ? (
-              <p
-                className="search-empty-hint"
-                style={{ textAlign: "center", padding: 24 }}
-              >
-                Searching for music...
-              </p>
-            ) : searchResults.length === 0 ? (
-              <p
-                className="search-empty-hint"
-                style={{ textAlign: "center", padding: 24 }}
-              >
-                No matching songs found. Try another search.
-              </p>
-            ) : (
-              <div className="search-results-list">
-                {searchResults.map((song) => {
-                  const inThisPlaylist = playlist.songs.some(
-                    (item) => item.id === song.id
-                  );
-
-                  return (
-                    <div className="collection-row" key={song.id}>
-                      <SearchResultCard
-                        song={song}
-                        onClick={() => {}}
-                      />
-
-                      <button
-                        type="button"
-                        className="icon-btn"
-                        onClick={() => toggleInPlaylist(playlist.id, song)}
-                        style={{
-                          background: inThisPlaylist
-                            ? "var(--accent)"
-                            : "var(--surface)",
-                        }}
-                        title={inThisPlaylist ? "Remove" : "Add"}
-                        aria-label={
-                          inThisPlaylist
-                            ? `Remove ${song.title} from playlist`
-                            : `Add ${song.title} to playlist`
-                        }
-                      >
-                        {inThisPlaylist ? (
-                          <Check size={16} />
-                        ) : (
-                          <Plus size={16} />
-                        )}
-                      </button>
-                    </div>
-                  );
-                })}
+                <button
+                  type="button"
+                  className="icon-btn"
+                  onClick={() => setShowAddSongsModal(false)}
+                  aria-label="Close"
+                >
+                  <X size={20} />
+                </button>
               </div>
-            )}
+
+              <div className="library-search-input">
+                <Search size={17} />
+
+                <input
+                  type="text"
+                  placeholder="Search songs or artists..."
+                  value={songSearchQuery}
+                  onChange={(event) =>
+                    setSongSearchQuery(event.target.value)
+                  }
+                  autoFocus
+                />
+              </div>
+
+              {songSearchQuery.trim().length < 2 ? (
+                <p className="library-modal-empty">
+                  Search for a song or artist to get started.
+                </p>
+              ) : searchLoading ? (
+                <p className="library-modal-empty">Searching...</p>
+              ) : searchResults.length === 0 ? (
+                <p className="library-modal-empty">
+                  No matching songs found.
+                </p>
+              ) : (
+                <div className="search-results-list">
+                  {searchResults.map((song) => {
+                    const inPlaylist = playlist.songs.some(
+                      (item) => String(item.id) === String(song.id)
+                    );
+
+                    return (
+                      <div className="library-add-song-row" key={song.id}>
+                        <SearchResultCard
+                          song={song}
+                          onClick={() => {}}
+                        />
+
+                        <button
+                          type="button"
+                          className={`icon-btn${inPlaylist ? " is-selected" : ""}`}
+                          onClick={() =>
+                            toggleInPlaylist(playlist.id, song)
+                          }
+                          aria-label={
+                            inPlaylist
+                              ? `Remove ${song.title}`
+                              : `Add ${song.title}`
+                          }
+                        >
+                          {inPlaylist ? (
+                            <Check size={17} />
+                          ) : (
+                            <Plus size={17} />
+                          )}
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
           </div>
         )}
 
-        {/* Playlist artwork modal */}
+        {/* Playlist artwork */}
         {showArtModal && playlist && (
-          <div
-            style={{
-              position: "fixed",
-              inset: 0,
-              zIndex: 999,
-              background: "rgba(0, 0, 0, 0.85)",
-              backdropFilter: "blur(12px)",
-              display: "flex",
-              flexDirection: "column",
-              justifyContent: "center",
-              alignItems: "center",
-              padding: 24,
-            }}
-          >
-            <div
-              style={{
-                width: "100%",
-                maxWidth: 400,
-                background: "var(--surface)",
-                padding: 24,
-                borderRadius: 16,
-                border: "1px solid var(--border)",
-              }}
-            >
-              <div
-                style={{
-                  display: "flex",
-                  justifyContent: "space-between",
-                  alignItems: "center",
-                  marginBottom: 20,
-                }}
-              >
-                <h3 style={{ fontSize: 18, fontWeight: 700 }}>
-                  Playlist Cover Artwork
-                </h3>
+          <div style={modalBackdrop}>
+            <div style={modalPanel}>
+              <div className="library-modal-heading">
+                <div>
+                  <h3>Playlist artwork</h3>
+                  <p>Choose an image for your collection.</p>
+                </div>
 
                 <button
                   type="button"
@@ -658,111 +608,24 @@ function Library() {
               </div>
 
               <input
-                type="file"
                 ref={fileInputRef}
+                type="file"
                 accept="image/*"
-                style={{ display: "none" }}
+                hidden
                 onChange={handleFileUpload}
               />
 
               <button
                 type="button"
-                className="collection-item"
-                style={{
-                  width: "100%",
-                  padding: 16,
-                  marginBottom: 16,
-                  background: "rgba(255,255,255,0.05)",
-                  borderRadius: 12,
-                  border: "1px solid var(--border)",
-                  display: "flex",
-                  alignItems: "center",
-                  gap: 16,
-                  cursor: "pointer",
-                }}
+                className="library-upload-button"
                 onClick={() => fileInputRef.current?.click()}
               >
-                <div
-                  style={{
-                    width: 42,
-                    height: 42,
-                    borderRadius: "50%",
-                    background: "var(--surface)",
-                    display: "grid",
-                    placeItems: "center",
-                  }}
-                >
-                  <Upload size={20} />
-                </div>
-
-                <div style={{ textAlign: "left" }}>
-                  <strong style={{ display: "block", fontSize: 15 }}>
-                    Choose from files
-                  </strong>
-
-                  <small style={{ color: "var(--muted)", fontSize: 12 }}>
-                    Upload image from device
-                  </small>
-                </div>
+                <Upload size={20} />
+                <span>
+                  <strong>Choose from device</strong>
+                  <small>Upload an image from your files</small>
+                </span>
               </button>
-
-              <hr
-                style={{
-                  border: "none",
-                  borderTop: "1px solid var(--border)",
-                  margin: "16px 0",
-                }}
-              />
-
-              <div>
-                <div
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    gap: 8,
-                    marginBottom: 8,
-                  }}
-                >
-                  <span className="sonari-sparkle" aria-hidden="true">
-                    ✦
-                  </span>
-
-                  <strong style={{ fontSize: 15 }}>Create with AI</strong>
-                </div>
-
-                <form onSubmit={handleGenerateAiArt}>
-                  <input
-                    type="text"
-                    placeholder="e.g., Cyberpunk rain, synthwave sunset..."
-                    value={aiPrompt}
-                    onChange={(e) => setAiPrompt(e.target.value)}
-                    style={{
-                      width: "100%",
-                      padding: 12,
-                      background: "#121215",
-                      border: "1px solid var(--border)",
-                      borderRadius: 8,
-                      color: "#fff",
-                      marginBottom: 12,
-                      outline: "none",
-                    }}
-                  />
-
-                  <button
-                    type="submit"
-                    disabled={!aiPrompt.trim() || aiGenerating}
-                    className="primary-btn"
-                    style={{
-                      width: "100%",
-                      justifyContent: "center",
-                    }}
-                  >
-                    {aiGenerating
-                      ? "Generating cover..."
-                      : "Generate Artwork"}
-                  </button>
-                </form>
-              </div>
             </div>
           </div>
         )}
@@ -772,203 +635,235 @@ function Library() {
 
   // Main Library view.
   return (
-    <main className="library" style={{ position: "relative" }}>
-      <div
-        className="section-header"
-        style={{
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "space-between",
-          marginBottom: 24,
-        }}
-      >
-        <h1>Your Library</h1>
+    <main className="library library-refined" style={pageStyle}>
+      <header className="library-page-heading">
+        <div>
+          <p className="home-eyebrow">Your collection</p>
+          <h1>Your Library</h1>
+          <p className="section-subtitle">
+            Everything you've saved, followed and created.
+          </p>
+        </div>
 
         <button
           type="button"
+          className="library-create-button"
           onClick={() => setShowCreateModal(true)}
-          style={{
-            background: "none",
-            border: "none",
-            color: "#ffffff",
-            cursor: "pointer",
-            padding: 8,
-            display: "grid",
-            placeItems: "center",
-          }}
           aria-label="Create playlist"
           title="Create playlist"
         >
-          <Plus size={26} strokeWidth={2.5} />
+          <Plus size={21} />
+          <span>Create</span>
         </button>
+      </header>
+
+      <div className="library-overview">
+        <div>
+          <strong>{playlists.length + 1}</strong>
+          <span>Collections</span>
+        </div>
+
+        <div>
+          <strong>{savedAlbums.length}</strong>
+          <span>Albums</span>
+        </div>
+
+        <div>
+          <strong>{followedArtists.length}</strong>
+          <span>Artists</span>
+        </div>
+
+        <div>
+          <strong>{likedSongs.length}</strong>
+          <span>Liked songs</span>
+        </div>
       </div>
 
-      <ul className="collection-list">
-        <li>
-          <button
-            type="button"
-            className="collection-item"
-            onClick={() => openCollection(LIKED_ID)}
-          >
-            <span className="collection-cover liked">
-              <Heart size={22} fill="currentColor" />
-            </span>
+      <div className="library-controls">
+        <div className="library-search-input">
+          <Search size={17} />
 
-            <span className="collection-text">
-              <strong>Liked Songs</strong>
+          <input
+            type="search"
+            placeholder="Search your library..."
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+          />
 
-              <small>
-                {likedSongs.length}{" "}
-                {likedSongs.length === 1 ? "song" : "songs"}
-              </small>
-            </span>
-
-            <ChevronRight size={18} aria-hidden="true" />
-          </button>
-        </li>
-
-        {playlists.map((item) => (
-          <li key={item.id}>
+          {query && (
             <button
               type="button"
-              className="collection-item"
-              onClick={() => openCollection(item.id)}
+              onClick={() => setQuery("")}
+              aria-label="Clear search"
             >
-              <span
-                className="collection-cover"
-                style={{ overflow: "hidden" }}
+              <X size={16} />
+            </button>
+          )}
+        </div>
+
+        <div className="library-sort-wrap">
+          <button
+            type="button"
+            className="library-sort-button"
+            onClick={() => setSortMenuOpen((value) => !value)}
+          >
+            {sortBy === "recent" ? "Recently added" : "Alphabetical"}
+            <ChevronRight size={15} />
+          </button>
+
+          {sortMenuOpen && (
+            <div className="library-sort-menu">
+              <button
+                type="button"
+                onClick={() => {
+                  setSortBy("recent");
+                  setSortMenuOpen(false);
+                }}
               >
-                {item.coverImage ? (
-                  <img
-                    src={item.coverImage}
-                    alt=""
-                    style={{
-                      width: "100%",
-                      height: "100%",
-                      objectFit: "cover",
-                    }}
-                  />
-                ) : item.songs[0]?.image ? (
-                  <img
-                    src={item.songs[0].image}
-                    alt=""
-                    style={{
-                      width: "100%",
-                      height: "100%",
-                      objectFit: "cover",
-                    }}
-                  />
+                Recently added
+                {sortBy === "recent" && <Check size={15} />}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setSortBy("alphabetical");
+                  setSortMenuOpen(false);
+                }}
+              >
+                Alphabetical
+                {sortBy === "alphabetical" && <Check size={15} />}
+              </button>
+            </div>
+          )}
+        </div>
+      </div>
+
+      <div className="library-tabs" role="tablist">
+        {[
+          ["all", "All"],
+          ["playlists", "Playlists"],
+          ["albums", "Albums"],
+          ["artists", "Artists"],
+        ].map(([value, label]) => (
+          <button
+            key={value}
+            type="button"
+            role="tab"
+            aria-selected={activeTab === value}
+            className={activeTab === value ? "active" : ""}
+            onClick={() => setActiveTab(value)}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {allItems.length === 0 ? (
+        <div className="library-empty-state">
+          <Music2 size={36} />
+          <h3>{query ? "No results found" : "Your library is waiting"}</h3>
+          <p>
+            {query
+              ? "Try another search or change the selected filter."
+              : "Save albums, follow artists or create playlists to build your collection."}
+          </p>
+
+          {!query && (
+            <button
+              type="button"
+              className="primary-btn"
+              onClick={() => navigate("/search")}
+            >
+              Explore music
+            </button>
+          )}
+        </div>
+      ) : (
+        <div className="library-collection-grid">
+          {allItems.map((item) => (
+            <button
+              key={`${item.type}-${item.id}`}
+              type="button"
+              className="library-collection-card"
+              onClick={() => handleItemClick(item)}
+            >
+              <span className={`library-card-art ${item.type}`}>
+                {item.image ? (
+                  <img src={item.image} alt="" />
+                ) : item.type === "liked" ? (
+                  <Heart size={30} fill="currentColor" />
+                ) : item.type === "artist" ? (
+                  <Users size={30} />
+                ) : item.type === "album" ? (
+                  <Disc3 size={30} />
                 ) : (
-                  <ListMusic size={22} />
+                  <ListMusic size={30} />
                 )}
               </span>
 
-              <span className="collection-text">
-                <strong>{item.name}</strong>
-
-                <small>
-                  {item.songs.length}{" "}
-                  {item.songs.length === 1 ? "song" : "songs"}
-                </small>
+              <span className="library-card-copy">
+                <strong>{item.title}</strong>
+                <small>{item.subtitle}</small>
               </span>
 
-              <ChevronRight size={18} aria-hidden="true" />
+              <ArrowUpRight
+                className="library-card-arrow"
+                size={17}
+              />
             </button>
-          </li>
-        ))}
-      </ul>
+          ))}
+        </div>
+      )}
 
-      {/* Create playlist modal */}
+      {/* Create playlist */}
       {showCreateModal && (
-        <div
-          style={{
-            position: "fixed",
-            inset: 0,
-            zIndex: 999,
-            background: "rgba(0, 0, 0, 0.85)",
-            backdropFilter: "blur(12px)",
-            display: "flex",
-            flexDirection: "column",
-            justifyContent: "center",
-            alignItems: "center",
-            padding: 24,
-          }}
-        >
-          <button
-            type="button"
-            onClick={() => setShowCreateModal(false)}
-            style={{
-              position: "absolute",
-              top: 24,
-              right: 24,
-              background: "none",
-              border: "none",
-              color: "#fff",
-              cursor: "pointer",
-            }}
-            aria-label="Close"
-          >
-            <X size={28} />
-          </button>
+        <div style={modalBackdrop}>
+          <div style={modalPanel}>
+            <div className="library-modal-heading">
+              <div>
+                <h3>Create a playlist</h3>
+                <p>Give your collection a name.</p>
+              </div>
 
-          <div style={{ width: "100%", maxWidth: 360, textAlign: "center" }}>
-            <h2 style={{ fontSize: 24, marginBottom: 24, fontWeight: 700 }}>
-              Give your playlist a name
-            </h2>
+              <button
+                type="button"
+                className="icon-btn"
+                onClick={() => setShowCreateModal(false)}
+                aria-label="Close"
+              >
+                <X size={20} />
+              </button>
+            </div>
 
             <form onSubmit={handleCreateSubmit}>
               <input
+                className="library-playlist-name-input"
                 type="text"
                 autoFocus
+                maxLength={60}
                 value={playlistTitle}
-                onChange={(e) => setPlaylistTitle(e.target.value)}
-                placeholder="My Playlist #1"
-                style={{
-                  width: "100%",
-                  padding: 16,
-                  fontSize: 18,
-                  fontWeight: 600,
-                  background: "var(--surface)",
-                  border: "1px solid var(--border)",
-                  borderRadius: 12,
-                  color: "#fff",
-                  textAlign: "center",
-                  outline: "none",
-                  marginBottom: 24,
-                }}
+                onChange={(event) =>
+                  setPlaylistTitle(event.target.value)
+                }
+                placeholder="e.g. Late night listening"
               />
 
-              <div
-                style={{
-                  display: "flex",
-                  gap: 12,
-                  justifyContent: "center",
-                }}
-              >
+              <div className="library-modal-actions">
                 <button
                   type="button"
                   className="ghost-btn"
                   onClick={() => setShowCreateModal(false)}
-                  style={{ padding: "12px 24px", borderRadius: 24 }}
                 >
                   Cancel
                 </button>
 
                 <button
                   type="submit"
+                  className="primary-btn"
                   disabled={!playlistTitle.trim()}
-                  style={{
-                    padding: "12px 28px",
-                    borderRadius: 24,
-                    background: "#ffffff",
-                    color: "#141417",
-                    border: "none",
-                    fontWeight: 700,
-                    cursor: playlistTitle.trim() ? "pointer" : "default",
-                    opacity: playlistTitle.trim() ? 1 : 0.5,
-                  }}
                 >
-                  Create
+                  Create playlist
                 </button>
               </div>
             </form>
