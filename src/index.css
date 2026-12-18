@@ -1,20 +1,24 @@
 /* ========================================
    1. THEME
 ======================================== */
- 
-:root {
+ :root {
   color-scheme: dark;
 
-  /* Colours */
-  --accent: #7f109b;
+  /* Neutral surfaces: this is the main look */
+  --background: #111113;
+  --surface: #1c1c20;
+  --surface-2: #26262c;
+  --border: #2c2c32;
   --text: #f3f3f5;
   --muted: #9b9aa3;
-  --background: #111111;
-  --surface: #1c1c20;
   --button: #f5f5f5;
-  --border: #2c2c32;
   --nav-bg: rgba(20, 20, 23, 0.72);
-  --focus: #c98be0;
+
+  /* Purple: accent only */
+  --accent: #7f109b;       /* fills (needs white text on top) */
+  --accent-text: var(--accent-text);  /* purple text and icons */
+  --focus: var(--text);
+  --playing: var(--accent-text);
 
   /* Fonts: Google Sans for headings, Inter for everything else */
   --font-heading: "Google Sans", "Inter", system-ui, sans-serif;
@@ -230,7 +234,7 @@ main h1 {
  
 .theme-toggle:hover {
   transform: rotate(12deg);
-  border-color: var(--accent);
+  border-color: var(--muted);
 }
 
 /* ========================================
@@ -546,7 +550,7 @@ main.home {
  
 .section-header button:hover {
   transform: translateY(-1px);
-  border-color: var(--accent);
+  border-color: var(--muted);
   background: var(--surface);
 }
  
@@ -724,7 +728,7 @@ main.home {
  
 .vibe-card:hover {
   transform: translateY(-2px);
-  border-color: var(--accent);
+  border-color: var(--muted);
   background: var(--surface);
 }
  
@@ -772,7 +776,7 @@ main.home {
 }
 
 .search-bar:focus-within {
-  border-color: var(--accent);
+  border-color: var(--muted);
 }
 
 .search-bar svg {
@@ -1121,7 +1125,7 @@ main.home {
 /* Active song titles */
 .song-card.is-current-track .song-info h3,
 .search-result-card.is-current-track .search-result-info strong {
-  color: #c98be0;
+  color: var(--accent-text);
 }
 
 /* Keep song information and actions aligned */
@@ -1141,7 +1145,7 @@ main.home {
   justify-content: center;
   flex-shrink: 0;
   width: 20px;
-  color: #c98be0;
+  color: var(--accent-text);
 }
 
 /* Animated equalizer */
@@ -1158,7 +1162,7 @@ main.home {
   width: 3px;
   height: 6px;
   border-radius: 3px;
-  background: #c98be0;
+  background: var(--accent-text);
   animation: sonari-equalizer 0.8s ease-in-out infinite alternate;
 }
 
@@ -1196,7 +1200,7 @@ main.home {
 }
 
 .recent-search-card.is-current-track .recent-search-title {
-  color: #c98be0;
+  color: var(--accent-text);
 }
 
 .recent-search-actions {
@@ -1217,7 +1221,7 @@ main.home {
 }
 
 .you-history-row.is-current-track .you-history-title {
-  color: #c98be0 !important;
+  color: var(--accent-text) !important;
 }
 
 /* ========================================
@@ -1433,7 +1437,7 @@ main.home {
   bottom: 0;
   left: 0;
   height: 2px;
-  background: var(--focus);
+  background: var(--playing);
 }
  
 @keyframes mini-in {
@@ -2010,7 +2014,7 @@ main.home {
 }
  
 .full-queue-current span {
-  color: var(--focus);
+  color: var(--playing);
   font-size: 9px;
   font-weight: 600;
   letter-spacing: 1px;
@@ -2110,7 +2114,7 @@ main.home {
 }
  
 .queue-item.active strong {
-  color: var(--focus);
+  color: var(--playing);
 }
  
  
@@ -2184,7 +2188,7 @@ main.home {
 }
  
 .full-ai-panel form:focus-within {
-  border-color: var(--accent);
+  border-color: var(--muted);
 }
  
 .full-ai-panel form input {
@@ -2356,7 +2360,7 @@ main.home {
 }
  
 .settings-button:hover:not(:disabled) {
-  border-color: var(--accent);
+  border-color: var(--muted);
   background: var(--surface);
 }
  
@@ -2692,7 +2696,7 @@ main.home {
 }
 
 .new-playlist:focus-within {
-  border-color: var(--accent);
+  border-color: var(--muted);
 }
 
 .new-playlist input {
@@ -2961,7 +2965,7 @@ main.home {
 }
 
 .collection-cover.liked {
-  background: linear-gradient(135deg, #8a2cd1, #4a0a5c);
+  background: linear-gradient(135deg, #3a3a44, #1c1c20);
   color: #fff;
 }
 
@@ -3094,7 +3098,7 @@ main.home {
 }
 
 .ghost-btn:hover:not(:disabled) {
-  border-color: var(--accent);
+  border-color: var(--muted);
   background: var(--surface);
 }
 
@@ -5898,7 +5902,7 @@ main h1,
 }
 
 .home-discover-tile .home-tile-icon {
-  color: #c98be0;
+  color: var(--text);
 }
 
 /* ========================================
@@ -6173,8 +6177,8 @@ main h1,
   height: 34px;
   display: grid;
   place-items: center;
-  color: #c98be0;
-  background: rgba(127, 16, 155, 0.17);
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.08);
   border-radius: 10px;
 }
 
@@ -6568,9 +6572,9 @@ main h1,
 }
 
 .library-tabs button.active {
-  border-color: #c98be0;
-  background: rgba(127, 16, 155, 0.2);
-  color: #e6c2f1;
+  border-color: var(--text);
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--text);
 }
 
 .library-collection-grid {
@@ -6609,8 +6613,8 @@ main h1,
   place-items: center;
   overflow: hidden;
   border-radius: 9px;
-  background: #29242e;
-  color: #c98be0;
+  background: var(--surface-2);
+  color: var(--muted);
 }
 
 .library-card-art.artist {
@@ -6618,7 +6622,7 @@ main h1,
 }
 
 .library-card-art.liked {
-  background: linear-gradient(135deg, #6e1688, #30203c);
+  background: linear-gradient(135deg, #3a3a44, #1c1c20);
   color: #fff;
 }
 
@@ -6701,7 +6705,7 @@ main h1,
 .library-detail-head .collection-art {
   flex-shrink: 0;
   border: 0;
-  background: linear-gradient(135deg, #6e1688, #30203c);
+  background: linear-gradient(135deg, #3a3a44, #1c1c20);
   color: #fff;
 }
 
@@ -6839,7 +6843,7 @@ main h1,
 }
 
 .library-playlist-name-input:focus {
-  border-color: #a84bc0;
+  border-color: var(--muted);
 }
 
 /* =========================================
@@ -6880,13 +6884,13 @@ main h1,
 }
 
 .album-save:hover {
-  border-color: #c98be0;
+  border-color: var(--muted);
 }
 
 .album-save.is-saved {
-  border-color: rgba(201, 139, 224, 0.45);
-  background: rgba(127, 16, 155, 0.2);
-  color: #e6c2f1;
+  border-color: rgba(255, 255, 255, 0.3);
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--text);
 }
 
 .album-artist-link:disabled {
