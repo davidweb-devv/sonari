@@ -209,7 +209,7 @@ export default function AudioEngine() {
 
     audio.volume = Math.max(0, Math.min(1, volume ?? 1));
     audio.muted = Boolean(isMuted);
-  }, [hasPlayableSource, volume, isMuted]);
+      }, [hasPlayableSource, audioSrc, song?.id, song?.qid, volume, isMuted]);
 
   // Start or pause HTML5 <audio> playback once an audio source is ready.
   useEffect(() => {

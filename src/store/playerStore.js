@@ -180,10 +180,14 @@ export const usePlayer = create(
           isMuted: volume === 0,
         }),
 
-      toggleMute: () =>
-        set((state) => ({
-          isMuted: !state.isMuted,
-        })),
+            toggleMute: () =>
+        set((state) => {
+          // Unmuting at volume 0 would still be silent, so restore a normal level.
+          if (state.isMuted && state.volume === 0) {
+            return { isMuted: false, volume: 0.5 };
+          }
+          return { isMuted: !state.isMuted };
+        }),
 
       // Repeat and shuffle
       toggleRepeat: () =>

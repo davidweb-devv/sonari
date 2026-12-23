@@ -16,7 +16,7 @@
 
   /* Purple: accent only */
   --accent: #7f109b;       /* fills (needs white text on top) */
-  --accent-text: var(--accent-text);  /* purple text and icons */
+    --accent-text: #c98be0;  /* purple text and icons */
   --focus: var(--text);
   --playing: var(--accent-text);
 
@@ -1562,6 +1562,8 @@ main.home {
     background 0.2s ease,
     color 0.2s ease,
     transform 0.15s ease;
+
+  transition: transform 0.15s ease, background-color 0.2s ease;
 }
  
 .icon-btn:hover {
@@ -1570,6 +1572,7 @@ main.home {
  
 .icon-btn.active {
   color: var(--focus);
+  transform: scale(0.9);
 }
  
 .icon-btn:active,
@@ -4949,7 +4952,41 @@ button:focus, button:active {
   flex-shrink: 0;
   background: var(--surface);
   border: 1px solid var(--border);
-  animation: skeleton-breathe 2.8s ease-in-out infinite;
+}
+
+.search-skeleton-artwork::after,
+.search-skeleton-title::after,
+.search-skeleton-subtitle::after,
+.search-skeleton-trailing::after,
+.skeleton::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    rgba(255, 255, 255, 0.07),
+    transparent
+  );
+  transform: translateX(-100%);
+  animation: skeleton-shimmer 1.6s ease-in-out infinite;
+}
+
+@keyframes skeleton-shimmer {
+  to { transform: translateX(100%); }
+}
+
+/* reusable block for any new loading screen */
+.skeleton {
+  position: relative;
+  overflow: hidden;
+  background: var(--surface);
+  border-radius: 10px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .skeleton::after,
+  [class*="search-skeleton-"]::after { animation: none; }
 }
 
 /* Rounded song artwork */
@@ -5795,7 +5832,8 @@ main h1,
     opacity 0.2s ease;
 }
 
-.mini-player button:active svg {
+.mini-player button:active svg:only-child,
+.mini-player button:active .pp-icon {
   transform: scale(0.85);
 }
 
@@ -7071,4 +7109,130 @@ main h1,
     align-items: flex-start;
     flex-direction: column;
   }
+}
+
+.like-btn {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  transition: color 0.2s ease, transform 0.15s ease;
+}
+
+.like-btn:active {
+  transform: scale(0.88);
+}
+
+.like-btn.is-liked {
+  color: var(--accent-text);
+}
+
+/* the heart pops: shrinks, overshoots, settles */
+.like-btn.is-popping svg {
+  animation: like-pop 420ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+@keyframes like-pop {
+  0%   { transform: scale(0.6); }
+  60%  { transform: scale(1.25); }
+  100% { transform: scale(1); }
+}
+
+/* a thin ring expands and fades behind it */
+.like-btn::after {
+  content: "";
+  position: absolute;
+  inset: 6px;
+  border: 2px solid var(--accent-text);
+  border-radius: 50%;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.like-btn.is-popping::after {
+  animation: like-ring 500ms ease-out;
+}
+
+@keyframes like-ring {
+  0%   { transform: scale(0.5); opacity: 0.7; }
+  100% { transform: scale(1.6); opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .like-btn.is-popping svg,
+  .like-btn.is-popping::after {
+    animation: none;
+  }
+}
+
+.pp-icon {
+  position: relative;
+  display: inline-block;
+  transition: transform 0.2s ease;
+}
+
+.pp-icon svg {
+  position: absolute;
+  inset: 0;
+  transition:
+    transform 0.25s cubic-bezier(0.2, 0.7, 0.2, 1),
+    opacity 0.2s ease;
+}
+
+.pp-play  { opacity: 1; transform: scale(1) rotate(0); }
+.pp-pause { opacity: 0; transform: scale(0.5) rotate(-90deg); }
+
+.pp-icon.is-playing .pp-play  { opacity: 0; transform: scale(0.5) rotate(90deg); }
+.pp-icon.is-playing .pp-pause { opacity: 1; transform: scale(1) rotate(0); }
+
+@media (prefers-reduced-motion: reduce) {
+  .pp-icon, .pp-icon svg { transition: none; }
+}
+
+.toast {
+  position: fixed;
+  left: 50%;
+  bottom: 170px;
+  z-index: 3000;
+  max-width: calc(100vw - 32px);
+  padding: 10px 16px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: 13px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+  opacity: 0;
+  transform: translate(-50%, 12px);
+  pointer-events: none;
+  transition:
+    opacity 0.2s ease,
+    transform 0.25s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+.toast.is-visible {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
+.rise-in {
+  animation: rise-in 420ms cubic-bezier(0.2, 0.7, 0.2, 1) backwards;
+  animation-delay: calc(var(--i, 0) * 45ms);
+}
+
+@keyframes rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rise-in { animation: none; }
 }

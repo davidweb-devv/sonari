@@ -8,7 +8,9 @@ function SongRow({
   songs,
   sectionClassName = "recently-played",
   listClassName = "recently-played-list",
-}) { const play = usePlayer((state) => state.play);
+}) {
+  const play = usePlayer((state) => state.play);
+
   return (
     <section className={sectionClassName}>
       <div className="section-header">
@@ -24,8 +26,13 @@ function SongRow({
       </div>
 
       <div className={listClassName}>
-        {songs.map((song) => (
-          <SongCard key={song.id} song={song} onSelect={(s) => play(s, songs)} />
+        {songs.map((song, index) => (
+          <SongCard
+            key={song.id}
+            song={song}
+            index={index}
+            onSelect={(s) => play(s, songs)}
+          />
         ))}
       </div>
     </section>

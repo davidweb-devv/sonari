@@ -31,6 +31,14 @@ export function loadYouTubeIframeAPI() {
   return ytApiPromise;
 }
 
+function applyVolume(player, volume) {
+  try {
+    player.setVolume(Math.round(Math.max(0, Math.min(1, volume)) * 100));
+  } catch {
+    // player isn't ready yet
+  }
+}
+
 export default function YouTubePlayerBridge({
   videoId,
   isPlaying,
@@ -111,6 +119,11 @@ export default function YouTubePlayerBridge({
           },
           onStateChange: (event) => {
             const state = event.data;
+                        // YouTube can reset its volume to 100 when a new video loads.
+            // 1 = playing, 3 = buffering, 5 = cued
+            if (state === 1 || state === 3 || state === 5) {
+              applyVolume(event.target, latestPropsRef.current.volume);
+            }
             latestPropsRef.current.onStateChange?.(state);
 
             const duration = event.target.getDuration?.() || 0;
@@ -155,11 +168,13 @@ export default function YouTubePlayerBridge({
       return;
     }
 
-    if (isPlaying) {
+        if (isPlaying) {
       player.loadVideoById(videoId);
     } else {
       player.cueVideoById(videoId);
     }
+
+    applyVolume(player, latestPropsRef.current.volume);
   }, [videoId]);
 
   // Phones block play() that isn't triggered by a tap. If the song is loaded

@@ -19,6 +19,7 @@ import ComingSoon from "./components/ComingSoon";
 import MiniPlayer from "./components/MiniPlayer";
 import FullPlayer from "./components/FullPlayer";
 import AudioEngine from "./components/AudioEngine";
+import Toast from "./components/Toast";
 import AiPage from "./components/AiPage";
 import Artist from "./pages/Artist";
 import { usePlayer } from "./store/playerStore";
@@ -166,7 +167,7 @@ function App() {
           {!isFullPlayerOpen && <MiniPlayer />}
         </div>
       </div>
-
+      <Toast />
       <AudioEngine />
       {isFullPlayerOpen && <FullPlayer />}
     </div>

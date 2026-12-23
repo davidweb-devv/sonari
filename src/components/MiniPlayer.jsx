@@ -8,6 +8,7 @@ import {
   VolumeX,
   Maximize2,
 } from "lucide-react";
+import PlayPauseIcon from "./PlayPauseIcon";
 import { usePlayer } from "../store/playerStore";
 
 function MiniScrollingTitle({ title }) {
@@ -136,11 +137,7 @@ export default function MiniPlayer() {
       onClick={togglePlay}
       aria-label={isPlaying ? "Pause" : "Play"}
     >
-      {isPlaying ? (
-        <Pause size={18} fill="currentColor" />
-      ) : (
-        <Play size={18} fill="currentColor" />
-      )}
+      <PlayPauseIcon isPlaying={isPlaying} size={18} /> 
     </button>
 
     <button
@@ -189,9 +186,10 @@ export default function MiniPlayer() {
           max="1"
           step="0.01"
           value={isMuted ? 0 : volume}
-          onChange={(event) =>
-            setVolume(Number(event.target.value))
-          }
+          onChange={(event) => {
+  console.log("mini slider:", event.target.value);
+  setVolume(Number(event.target.value));
+}}
         />
 
         <button
@@ -210,11 +208,7 @@ export default function MiniPlayer() {
           onClick={togglePlay}
           aria-label={isPlaying ? "Pause" : "Play"}
         >
-          {isPlaying ? (
-            <Pause size={20} fill="currentColor" />
-          ) : (
-            <Play size={20} fill="currentColor" />
-          )}
+          <PlayPauseIcon isPlaying={isPlaying} size={20} /> 
         </button>
 
         <button

@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useShallow } from "zustand/react/shallow";
+import LikeButton from "./LikeButton";
+import PlayPauseIcon from "./PlayPauseIcon";
 import {
   ChevronDown,
   Play,
@@ -14,6 +16,7 @@ import {
   ListMusic,
   Share2,
   Moon,
+  VolumeX,
   Volume2,
   Mic2,
   FileText,
@@ -206,6 +209,8 @@ function FullPlayer() {
     repeat,
     isFullOpen,
     volume,
+    isMuted,
+    toggleMute,
     sleepMinutes,
     toggle,
     next,
@@ -232,6 +237,8 @@ function FullPlayer() {
       repeat: state.repeat,
       isFullOpen: state.isFullPlayerOpen,
       volume: state.volume,
+      isMuted: state.isMuted,
+      toggleMute: state.toggleMute,
       sleepMinutes: state.sleepMinutes,
       toggle: state.togglePlay,
       next: state.next,
@@ -655,23 +662,7 @@ function FullPlayer() {
               </div>
 
               <div className="full-actions">
-                <button
-                  type="button"
-                  className={liked ? "icon-btn active" : "icon-btn"}
-                  onClick={() => toggleLike(song)}
-                  aria-pressed={liked}
-                  aria-label={
-                    liked
-                      ? "Remove from liked songs"
-                      : "Add to liked songs"
-                  }
-                >
-                  <Heart
-                    size={22}
-                    fill={liked ? "currentColor" : "none"}
-                  />
-                </button>
-
+                <LikeButton liked={liked} onToggle={() => toggleLike(song)} size={22} />
                 <button
                   type="button"
                   className="icon-btn"
@@ -713,11 +704,7 @@ function FullPlayer() {
                 onClick={toggle}
                 aria-label={isPlaying ? "Pause" : "Play"}
               >
-                {isPlaying ? (
-                  <Pause size={30} fill="currentColor" />
-                ) : (
-                  <Play size={30} fill="currentColor" />
-                )}
+                <PlayPauseIcon isPlaying={isPlaying} size={30} />
               </button>
 
               <button
@@ -755,21 +742,32 @@ function FullPlayer() {
                 <ListPlus size={22} />
               </button>
 
-              <label className="full-volume">
-                <Volume2 size={18} aria-hidden="true" />
-                <input
-                  type="range"
-                  min="0"
-                  max="1"
-                  step="0.05"
-                  value={volume}
-                  onChange={(event) =>
-                    setVolume(Number(event.target.value))
-                  }
-                  style={{ "--fill": `${volume * 100}%` }}
-                  aria-label="Volume"
-                />
-              </label>
+              <div className="full-volume">
+  <button
+    type="button"
+    className="icon-btn"
+    onClick={toggleMute}
+    aria-label={isMuted ? "Unmute" : "Mute"}
+    aria-pressed={isMuted}
+  >
+    {isMuted || volume === 0 ? (
+      <VolumeX size={18} />
+    ) : (
+      <Volume2 size={18} />
+    )}
+  </button>
+
+  <input
+    type="range"
+    min="0"
+    max="1"
+    step="0.05"
+    value={isMuted ? 0 : volume}
+    onChange={(event) => setVolume(Number(event.target.value))}
+    style={{ "--fill": `${(isMuted ? 0 : volume) * 100}%` }}
+    aria-label="Volume"
+  />
+</div>
 
               <button
                 type="button"
